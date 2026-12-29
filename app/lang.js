@@ -733,7 +733,31 @@ const WORDS = [
   [", {} בשימוש", ", {} in use"],
   ["נשלחה בקשת עדכון", "Update requested"],
   ["ננעלו", "Locked"],
-  ["{}: {} מחשבים", "{}: {} computers"]
+  ["{}: {} מחשבים", "{}: {} computers"],
+  ["שרת ממסר", "Relay server"],
+  ["יש רשתות, בעיקר סלולריות, שחוסמות חיבור ישיר. שרת ממסר מעביר ביניהן את התנועה המוצפנת, ולא יכול לקרוא אותה. מגדירים אותו במחשב שרוצים לשלוט בו.", "Some networks, mostly mobile ones, block direct connections. A relay server passes the encrypted traffic between them and cannot read it. Set it on the computer you want to control."],
+  ["בדיקת הממסר", "Test the relay"],
+  ["הגדרת שרת ממסר", "Set a relay server"],
+  ["בלי שרת ממסר, חלק מרשתות הסלולר ייחסמו. להגדיר", "Without a relay server some mobile networks are blocked. Set one"],
+  ["הכתובת צריכה להתחיל ב־turn: או https://", "The address must start with turn: or https://"],
+  ["קוד השירות", "Service code"],
+  ["מוגדר שרת ממסר משלך", "Your own relay server is set"],
+  ["שרת הממסר של Lineo פעיל", "Lineo's relay server is on"],
+  ["לא מוגדר שרת ממסר", "No relay server is set"],
+  ["קוד השירות לא נכון", "The service code is wrong"],
+  ["השירות עונה, אבל המפתח של Cloudflare שבתוכו לא נכון", "The service answers, but the Cloudflare key inside it is wrong"],
+  ["השירות עונה, אבל חסרות בו הגדרות", "The service answers, but its settings are missing"],
+  ["השירות לא עונה", "The service doesn't answer"],
+  ["הכתובת לא שייכת לשירות ממסר", "This address is not a relay service"],
+  ["שם המשתמש או הסיסמה לא נכונים", "The user name or password is wrong"],
+  ["השרת לא עונה. אם הכתובת נכונה, הרשת הזאת אולי חוסמת אותו", "The server doesn't answer. If the address is right, this network may be blocking it"],
+  ["השרת ענה, אבל לא העביר תנועה", "The server answered but passed no traffic"],
+  ["לא עובד: {}", "Not working: {}"],
+  ["הממסר עובד, {} מ״ש", "The relay works, {} ms"],
+  ["יש בו שרת ממסר אחר משלך.", "It uses a different relay server from yours."],
+  ["אין בו שרת ממסר, אז מחלק מרשתות הסלולר אי אפשר יהיה להתחבר אליו.", "It has no relay server, so it can't be reached from some mobile networks."],
+  ["להעביר אליו את שרת הממסר שלי", "Give it my relay server"],
+  ["שרת הממסר הוגדר שם", "The relay server is set there"]
 ];
 const HEB = /[\u0590-\u05ff]/, exact = new Map(), forms = [], quote = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 for (const [h, e] of WORDS) { if (h.includes('{') || h.includes('Lineo')) forms.push([new RegExp('^' + h.split(/(\{\}|\{L\}|Lineo)/).map(p => p === '{}' ? '([^]+?)' : p === '{L}' || p === 'Lineo' ? '([^\\n]{1,40}?)' : quote(p)).join('') + '$'), (h.match(/\{\}|\{L\}|Lineo/g) || []), e, h.replace(/\{L?\}/g, '').length]); if (!h.includes('{')) exact.set(h, e); }
