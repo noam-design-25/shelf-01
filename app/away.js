@@ -56,6 +56,7 @@ function connectAway({ topic, key, brokers }, { open, message, close }) {
   const meet = new Meeting(brokers), say = m => k && !dead && meet.send(roomOf(topic, 'h'), k, m);
   const flush = () => { sendAt = null; if (mine.length) say({ t: 'sig', sid, list: mine }); };
   const api = {
+    up: () => meet.up,
     send(m) {
       if (m.t === 'join') { const go = () => { if (joined || dead) return; if (++tries > 11) return message({ t: 'error', code: 'offline' }); say({ t: 'join', sid, up: m.up }); }; go(); ask = setInterval(() => { if (!joined) go(); else if (!answered) flush(); }, 1500); }
       else if (m.t === 'sig') { mine.push(m.data); sendAt ??= setTimeout(flush, 150); }

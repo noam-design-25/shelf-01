@@ -17,6 +17,9 @@ function serverUrl(s) {
   if (!/^wss?:\/\//.test(s)) s = (/^(\d|localhost|\[)/.test(s) ? 'ws://' : 'wss://') + s;
   return s;
 }
+// Shortcuts by the kind of computer on the other side
+const COMBOS = { darwin: [['מעבר בין תוכנות', 'MetaLeft', 'Tab'], ['חיפוש Spotlight', 'MetaLeft', 'Space'], ['כל החלונות', 'ControlLeft', 'ArrowUp'], ['סגירת תוכנה תקועה', 'MetaLeft', 'AltLeft', 'Escape'], ['צילום מסך', 'MetaLeft', 'ShiftLeft', 'Digit5'], ['החלפת שפה', 'ControlLeft', 'Space'], ['נעילת המחשב', 'ControlLeft', 'MetaLeft', 'KeyQ']], win32: [['מעבר בין תוכנות', 'AltLeft', 'Tab'], ['תפריט התחל', 'MetaLeft'], ['כל החלונות', 'MetaLeft', 'Tab'], ['שולחן העבודה', 'MetaLeft', 'KeyD'], ['מנהל המשימות', 'ControlLeft', 'ShiftLeft', 'Escape'], ['צילום מסך', 'MetaLeft', 'ShiftLeft', 'KeyS'], ['החלפת שפה', 'AltLeft', 'ShiftLeft'], ['סייר הקבצים', 'MetaLeft', 'KeyE']] };
+const CAP = p => ({ MetaLeft: () => p === 'darwin' ? 'Cmd' : 'Win', ControlLeft: () => 'Ctrl', AltLeft: () => p === 'darwin' ? 'Option' : 'Alt', ShiftLeft: () => 'Shift', Escape: () => 'Esc', ArrowUp: () => '↑' });
 // The path in use now; an earlier one can still be listed
 const lineOf = s => { const t = s.find(x => x.type === 'transport' && x.selectedCandidatePairId); return t && s.find(x => x.id === t.selectedCandidatePairId) || s.find(x => x.type === 'candidate-pair' && x.nominated); };
 /* How much the line can carry. Delay that grows above the best this line has shown means the picture is queuing up somewhere, so we send less, at once. */
