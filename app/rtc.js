@@ -17,6 +17,22 @@ function serverUrl(s) {
   if (!/^wss?:\/\//.test(s)) s = (/^(\d|localhost|\[)/.test(s) ? 'ws://' : 'wss://') + s;
   return s;
 }
+// The path in use now; an earlier one can still be listed
+const lineOf = s => { const t = s.find(x => x.type === 'transport' && x.selectedCandidatePairId); return t && s.find(x => x.id === t.selectedCandidatePairId) || s.find(x => x.type === 'candidate-pair' && x.nominated); };
+/* How much the line can carry. Delay that grows above the best this line has shown means the picture is queuing up somewhere, so we send less, at once. */
+class Line {
+  constructor(top, level = 0) { this.top = top; this.level = Math.min(level, top); this.bad = this.good = 0; this.need = 15; this.best = Infinity; this.n = 0; }
+  // Our own question every second, on the same road as the mouse. The browser's figure stands still exactly when the line chokes; an unanswered question does not.
+  ask(send) { const now = performance.now(); this.open ??= new Map(); this.k = (this.k || 0) + 1; if (this.open.size > 40) this.open.delete(this.open.keys().next().value); this.open.set(this.k, now); send({ t: 'ping', n: this.k }); }
+  answer(n) { const at = this.open?.get(n); if (at === undefined) return; for (const k of [...this.open.keys()]) if (k <= n) this.open.delete(k); this.took = performance.now() - at; }
+  delay(rtt) { if (this.took === undefined) return rtt; const first = this.open?.values().next().value, age = first ? performance.now() - first : 0; return Math.max(this.took, age > this.took + 60 ? age : 0); }
+  feed(rtt, lost, fps, busy) { // once a second; returns true when the level changed
+    this.n++; this.best = Math.min(this.best * 1.004 + .05, rtt); const lag = rtt - this.best, bad = lost > .04 || lag > 110 || busy && fps < 12 && this.level < 2 || rtt > 1200, good = lost < .01 && lag < 45; this.lag = lag;
+    this.bad = bad ? this.bad + 1 + (lag > 350) : Math.max(0, this.bad - 1); this.good = good ? this.good + 1 : 0;
+    if (this.bad >= 3 && this.level < this.top) { if (this.rose && Date.now() - this.rose < 25000) this.need = Math.min(240, this.need * 2); this.level = Math.min(this.top, this.level + (lag > 600 ? 2 : 1)); this.bad = this.good = 0; this.rose = 0; return true; } // it had just climbed: wait longer next time
+    if (this.good >= (rtt < 8 && this.level < 3 ? 3 : this.need) && this.level > 0) { this.level--; this.good = 0; this.rose = Date.now(); return true; } return false;
+  }
+}
 // WebRTC defaults suit video calls: slow ramp-up, 720p-class H.264, mono sound. Lift all three.
 function tune(sdp, startKbps) {
   const rtx = new Set([...sdp.matchAll(/a=rtpmap:(\d+) (?:rtx|red|ulpfec|flexfec-03)\//g)].map(m => m[1]));
@@ -40,17 +56,19 @@ async function gather(dt) {
   };
   for (const r of roots) await walk(r, ''); return out;
 }
+// A list that main prepared: read piece by piece, only when its turn comes
+const fromDisk = (list, to, call) => list.map(f => ({ name: f.name, size: f.size, to, slice: (a, b) => ({ arrayBuffer: async () => { const u = await karov.call(call + '-read', f.id, a, Math.min(b, f.size) - a); return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength); } }), close: () => karov.call(call + '-close', f.id) }));
 class Files {
-  constructor(channel, { accept, progress }) {
-    this.ch = channel; this.accept = accept; this.progress = progress; this.queue = []; this.out = null; this.in = null; this.work = Promise.resolve(); this.n = 0;
+  constructor(channel, { accept, progress, into }) {
+    this.into = into || (() => null); this.ch = channel; this.accept = accept; this.progress = progress; this.queue = []; this.out = null; this.in = null; this.work = Promise.resolve(); this.n = 0;
     channel.binaryType = 'arraybuffer'; channel.bufferedAmountLowThreshold = 1 << 20;
     channel.addEventListener('message', e => { this.work = this.work.then(() => this.receive(e.data)).catch(err => { console.error('files:', err?.message); this.cancelIn(); }); });
-    channel.addEventListener('close', () => { this.cancelIn(); if (this.out) { this.progress({ key: this.out.key, state: 'failed' }); this.wake?.(); this.out.f.close?.(); this.out = null; } for (const q of this.queue) q.f.close?.(); });
+    channel.addEventListener('close', () => { this.lost(); this.cancelIn(); if (this.out) { this.progress({ key: this.out.key, state: 'failed' }); this.wake?.(); this.out.f.close?.(); this.out = null; } for (const q of this.queue) q.f.close?.(); });
   }
   json(m) { if (this.ch.readyState === 'open') this.ch.send(JSON.stringify(m)); }
-  add(list) { for (const f of list) { const key = 'o' + ++this.n; this.queue.push({ f, key }); this.progress({ key, name: f.name, size: f.size, done: 0, state: 'waiting' }); } this.next(); }
-  next() { if (this.out || !this.queue.length) return; this.out = { ...this.queue.shift(), sent: 0, acked: 0 }; this.json({ t: 'offer', name: this.out.f.name, size: this.out.f.size }); }
-  finish(state) { const o = this.out; if (!o) return; this.out = null; o.f.close?.(); this.wake?.(); this.progress({ key: o.key, state }); this.next(); }
+  add(list) { if (this.fast) return this.send(list); for (const f of list) { const key = 'o' + ++this.n; this.queue.push({ f, key }); this.progress({ key, name: f.name, size: f.size, done: 0, state: 'waiting' }); } this.next(); }
+  next() { if (this.out || !this.queue.length) return; this.out = { ...this.queue.shift(), sent: 0, acked: 0 }; this.json({ t: 'offer', name: this.out.f.name, size: this.out.f.size, to: this.out.f.to }); }
+  finish(state) { const o = this.out; if (!o) return; this.out = null; o.f.close?.(); this.wake?.(); this.progress({ key: o.key, state, f: o.f }); this.next(); }
   async pump() {
     const o = this.out, CH = 64 * 1024, BLOCK = 4 << 20;
     try {
@@ -73,11 +91,11 @@ class Files {
       if (i.have >= 1 << 20) await this.flush(i);
       return;
     }
-    const m = parse(data);
+    const m = parse(data); if (this.quick(m)) return;
     if (m.t === 'offer') {
       const ok = !this.in && Number.isSafeInteger(m.size) && m.size >= 0 && typeof m.name === 'string' && await this.accept(m);
       if (!ok) return this.json({ t: 'reject' });
-      const id = await karov.call('file-open', m.name, m.size).catch(e => { console.error('file-open:', e.message); return null; });
+      const id = await karov.call('file-open', m.name, m.size, this.into(m)).catch(e => { console.error('file-open:', e.message); return null; });
       if (!id) return this.json({ t: 'reject' });
       this.in = { id, key: 'i' + ++this.n, buf: [], have: 0, got: 0 };
       this.progress({ key: this.in.key, name: m.name, size: m.size, done: 0, state: 'receiving' }); this.json({ t: 'accept' });
@@ -100,17 +118,85 @@ class Files {
     this.progress({ key: i.key, done: i.got }); this.json({ t: 'ack', n: i.got });
   }
 }
-const STATE = { waiting: 'ממתין לאישור', sending: '', receiving: '', done: 'הושלם', failed: 'נכשל', rejected: 'הצד השני דחה' };
-function fileList(root) {
-  const rows = new Map();
-  return p => {
-    let r = rows.get(p.key);
-    if (!r) { const li = document.createElement('li'); li.innerHTML = '<bdi></bdi><span></span><progress max="1" value="0"></progress>'; root.append(li); rows.set(p.key, r = { li, size: 0 }); }
-    if (p.name) r.li.children[0].textContent = p.name;
-    if (p.size !== undefined) r.size = p.size;
-    if (p.done !== undefined) r.li.children[2].value = r.size ? p.done / r.size : 0;
-    if (p.state === 'done') r.li.children[2].value = 1;
-    if (p.state) r.li.children[1].textContent = STATE[p.state] || (r.li.children[2].value * 100).toFixed(0) + '%';
-    if (['done', 'failed', 'rejected'].includes(p.state)) setTimeout(() => { r.li.remove(); rows.delete(p.key); }, 8000);
-  };
+/* The fast way: a whole list is agreed on at once, and its pieces travel in any order over several roads. One lost packet holds back
+   one road for a moment instead of everything, which is what makes the difference between two networks. */
+Object.assign(Files.prototype, {
+  LANE: 32 * 1024,
+  lane(ch, shared) { ch.shared = !!shared; /* shared: the same road as the mouse, used only until others open */ ch.binaryType = 'arraybuffer'; ch.bufferedAmountLowThreshold = 256 << 10; (this.lanes ??= []).push(ch); ch.addEventListener('bufferedamountlow', () => this.push?.()); ch.addEventListener('close', () => { this.lanes = this.lanes.filter(x => x !== ch); if (this.sum?.size && !this.over) this.lost(); }); ch.addEventListener('message', e => this.piece(e.data)); this.push?.(); },
+  send(list) {
+    this.outs ??= new Map(); this.todo ??= []; this.limit ??= 24 << 20; this.flying ??= 0; this.grow?.(); const fresh = [];
+    for (const f of list) { const n = ++this.n, o = { f, n, key: 'o' + n, size: f.size, at: 0, ok: false }; this.outs.set(n, o); fresh.push(o); this.progress({ key: o.key, name: f.name, size: f.size, done: 0, state: 'waiting' }); }
+    for (let i = 0; i < fresh.length; i += 300) this.json({ t: 'batch', files: fresh.slice(i, i + 300).map(o => ({ n: o.n, name: o.f.name, size: o.size, to: o.f.to })) });
+  },
+  busy() { return !!(this.outs?.size || this.ins?.size); },
+  settle(n, state) { const o = this.outs?.get(n); if (!o) return; this.outs.delete(n); this.flying -= o.at - (o.acked || 0); this.todo = this.todo.filter(x => x !== o); o.f.close?.(); this.progress({ key: o.key, state, f: o.f }); this.push(); },
+  lost() { this.over = true; for (const n of [...(this.outs?.keys() || [])]) this.settle(n, 'failed'); for (const i of this.ins?.values() || []) { this.progress({ key: i.key, state: 'failed' }); if (i.id) karov.call('file-close', i.id).catch(() => {}); } this.ins?.clear(); },
+  cancel() { this.json({ t: 'halt' }); this.halt(); if (this.out) { this.json({ t: 'abort' }); this.finish('failed'); } for (const q of this.queue.splice(0)) this.progress({ key: q.key, state: 'failed', f: q.f }); },
+  halt() { for (const n of [...(this.outs?.keys() || [])]) this.settle(n, 'failed'); for (const i of this.ins?.values() || []) { i.dead = true; this.progress({ key: i.key, state: 'failed' }); if (i.id) karov.call('file-close', i.id).catch(() => {}); } this.ins?.clear(); },
+  // The picture and the mouse come first: never more on the way than the line really delivers, plus a short queue
+  calm(lag, best = 20) { const d = this.arrived || 0, now = performance.now(), took = (now - (this.clock || now)) / 1000; if (took > .2) (this.rates ??= []).push((d - (this.mark || 0)) / took); if (this.rates?.length > 6) this.rates.shift(); this.clock = now; this.mark = d; const rate = Math.max(0, ...(this.rates || [])), fits = Math.max(256 << 10, rate * (best + 130) / 1000); this.limit = lag > 170 ? Math.min(this.limit || 24 << 20, fits) : Math.min(24 << 20, Math.max(fits * 1.5, (this.limit || 1 << 20) * 1.15)); this.push?.(); },
+  async push() {
+    if (this.pushing) { this.again = true; return; } this.pushing = true;
+    try { do { this.again = false;
+      while (this.todo?.length && this.flying < this.limit) {
+        const o = this.todo[0]; if (o.at >= o.size) { this.todo.shift(); continue; } const all = (this.lanes || []).filter(c => c.readyState === 'open'), own = all.filter(c => !c.shared), road = (own.length ? own : all).filter(c => c.bufferedAmount < (c.shared ? 128 << 10 : 1 << 20)).sort((a, b) => a.bufferedAmount - b.bufferedAmount)[0]; if (!road) break;
+        if (!o.block || o.at >= o.from + o.block.byteLength) { o.from = o.at; try { o.block = await (o.ahead || o.f.slice(o.at, Math.min(o.size, o.at + (4 << 20))).arrayBuffer()); } catch (e) { console.error('read:', e?.message); this.json({ t: 'drop', n: o.n }); this.settle(o.n, 'failed'); continue; } o.ahead = null; const next = o.from + o.block.byteLength; if (next < o.size) { o.ahead = o.f.slice(next, Math.min(o.size, next + (4 << 20))).arrayBuffer(); o.ahead.catch(() => {}); } if (!this.outs.has(o.n)) continue; if (!o.block.byteLength) { this.json({ t: 'drop', n: o.n }); this.settle(o.n, 'failed'); continue; } }
+        const at = o.at, len = Math.min(this.LANE, o.from + o.block.byteLength - at), p = new Uint8Array(12 + len), v = new DataView(p.buffer); v.setUint32(0, o.n); v.setFloat64(4, at); p.set(new Uint8Array(o.block, at - o.from, len), 12); if (road.readyState !== 'open') continue; road.send(p); o.at += len; this.flying += len;
+      } } while (this.again); } finally { this.pushing = false; }
+  },
+  piece(data) {
+    if (typeof data === 'string' || data.byteLength < 13) return; const v = new DataView(data), i = this.ins?.get(v.getUint32(0)), at = v.getFloat64(4), len = data.byteLength - 12; if (!i || i.dead || !Number.isSafeInteger(at) || at < 0 || at + len > i.size) return;
+    i.have += len; (i.parts ??= []).push([at, new Uint8Array(data, 12)]); i.held = (i.held || 0) + len; if (i.held >= 2 << 20 || i.have >= i.size) this.keep(i); this.count(i);
+  },
+  keep(i) { // neighbours are joined, so the disk sees few and large writes
+    const parts = i.parts.sort((a, b) => a[0] - b[0]); i.parts = []; i.held = 0; const last = i.have >= i.size;
+    i.work = (i.work || Promise.resolve()).then(async () => { for (let k = 0; k < parts.length && !i.dead;) { let e = k + 1, end = parts[k][0] + parts[k][1].length; while (e < parts.length && parts[e][0] === end) end += parts[e++][1].length; const all = new Uint8Array(end - parts[k][0]); for (let j = k; j < e; j++) all.set(parts[j][1], parts[j][0] - parts[k][0]); await karov.call('file-write', i.id, all, parts[k][0]); k = e; } if (last && !i.dead) await this.close(i); }).catch(e => { console.error('files:', e?.message); if (!i.dead) this.close(i, true); });
+  },
+  async close(i, bad) { i.dead = true; this.ins.delete(i.n); const saved = await karov.call('file-close', i.id).catch(() => null), ok = saved && !bad; this.progress({ key: i.key, state: ok ? 'done' : 'failed' }); (this.ended ??= []).push([i.n, ok ? 1 : 0]); this.count(i, true); },
+  count(i, now) { (this.news ??= new Map()).set(i.n, i.have); if (this.told) return; this.told = setTimeout(() => { this.told = null; const g = [...this.news], e = this.ended || []; this.news = new Map(); this.ended = []; for (let k = 0; k < Math.max(1, g.length); k += 1500) this.json({ t: 'got', g: g.slice(k, k + 1500) }); if (e.length) this.json({ t: 'fin', e }); for (const [n, have] of g) { const x = this.ins.get(n); if (x) this.progress({ key: x.key, done: have }); } }, now ? 5 : 60); },
+  quick(m) {
+    if (m.t === 'batch' && Array.isArray(m.files)) { this.take(m.files.slice(0, 300)).catch(e => console.error('files:', e?.message)); return true; }
+    if (m.t === 'go') { for (const [n, ok] of m.l || []) { const o = this.outs?.get(n); if (!o) continue; if (!ok) this.settle(n, 'rejected'); else { o.ok = true; if (o.size) this.todo.push(o); } } this.push(); return true; }
+    if (m.t === 'got' && this.outs) { for (const [n, have] of m.g || []) { const o = this.outs.get(n); if (!o || !(have > (o.acked || 0)) || have > o.at) continue; this.flying -= have - (o.acked || 0); this.arrived = (this.arrived || 0) + have - (o.acked || 0); o.acked = have; this.progress({ key: o.key, done: have, state: 'sending' }); } this.push(); return true; }
+    if (m.t === 'fin' && this.outs) { for (const [n, ok] of m.e || []) this.settle(n, ok ? 'done' : 'failed'); return true; }
+    if (m.t === 'drop') { const i = this.ins?.get(m.n); if (i) this.close(i, true); return true; }
+    if (m.t === 'halt') { this.halt(); return true; } return false;
+  },
+  async take(files) {
+    this.ins ??= new Map(); const list = files.filter(f => Number.isInteger(f?.n) && Number.isSafeInteger(f.size) && f.size >= 0 && typeof f.name === 'string'), say = [], count = list.length, total = list.reduce((a, f) => a + f.size, 0); let yes = null;
+    for (const f of list) { if (this.ins.has(f.n) || this.ins.size > 6000) { say.push([f.n, 0]); continue; } yes ??= await this.accept({ ...f, count, total }); const id = yes && await karov.call('file-open', f.name, f.size, this.into(f)).catch(e => { console.error('file-open:', e.message); return null; }); if (!id) { say.push([f.n, 0]); continue; }
+      const i = { n: f.n, id, size: f.size, have: 0, key: 'i' + f.n }; this.ins.set(f.n, i); this.progress({ key: i.key, name: f.name, size: f.size, done: 0, state: 'receiving' }); say.push([f.n, 1]); if (!f.size) await this.close(i); if (say.length >= 40) this.json({ t: 'go', l: say.splice(0) }); }
+    if (say.length) this.json({ t: 'go', l: say });
+  },
+});
+/* Extra roads between the same two computers. They are arranged over the channel that is already logged in, so nobody else can join. */
+class Roads {
+  constructor(say, files, ice, caller) { this.say = say; this.files = files; this.ice = ice; this.caller = caller; this.list = new Map(); }
+  open(n) { if (!this.caller) return this.say({ t: 'lanes', n }); for (let i = this.list.size; i < Math.min(16, n); i++) this.make(i).go(); }
+  make(i) {
+    const pc = new RTCPeerConnection({ iceServers: this.ice || [] }), r = { pc, wait: [] }; this.list.set(i, r); pc.onicecandidate = e => e.candidate && this.say({ t: 'lane', i, ice: e.candidate }); pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') pc.close(); };
+    const up = ch => { const go = () => this.files.lane(ch); ch.readyState === 'open' ? go() : ch.onopen = go; }; if (this.caller) up(pc.createDataChannel('lane', { ordered: false })); else pc.ondatachannel = e => e.channel.label === 'lane' && up(e.channel);
+    r.go = async () => { await pc.setLocalDescription(); this.say({ t: 'lane', i, sdp: pc.localDescription }); }; return r;
+  }
+  async heard(m) {
+    if (m.t === 'lanes') return this.caller && this.open(Number(m.n) || 1); if (!Number.isInteger(m.i) || m.i < 0 || m.i > 15) return; const r = this.list.get(m.i) || (this.caller ? null : this.make(m.i)); if (!r) return;
+    if (m.sdp && !r.pc.remoteDescription) { await r.pc.setRemoteDescription(m.sdp); for (const c of r.wait) await r.pc.addIceCandidate(c).catch(() => {}); if (!this.caller) await r.go(); } else if (m.ice) r.pc.remoteDescription ? await r.pc.addIceCandidate(m.ice).catch(() => {}) : r.wait.push(m.ice);
+  }
+  close() { for (const r of this.list.values()) r.pc.close(); this.list.clear(); }
+}
+/* The transfer window: everything that is moving now, how fast, and how long is left */
+function fileList(root, { cancel, tell } = {}) {
+  const rows = new Map(), mk = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x) e.textContent = x; return e; }, size = n => n < 1048576 ? Math.ceil(n / 1024) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB', amount = (...t) => '\u2066' + t.join('') + '\u2069'; let speed = 0, seen = 0, at = 0, due, hide, away = false;
+  const head = mk('div', 'xhead'), title = mk('b'), pct = mk('span', 'xpct'), bar = mk('progress'), line = mk('p', 'xline'), list = mk('ul', 'xlist'), foot = mk('div', 'xfoot'), stopB = mk('button', '', 'ביטול ההעברה'), openB = mk('button', '', 'פתיחת התיקייה'), shut = mk('button', '', 'הסתרה'); for (const b of [stopB, openB, shut]) b.type = 'button'; pct.dir = 'ltr'; bar.max = 1; head.append(title, pct); foot.append(stopB, openB, shut); root.replaceChildren(head, bar, line, list, foot); root.setAttribute('role', 'status'); root.hidden = true;
+  stopB.onclick = () => cancel?.(); openB.onclick = () => karov.call('downloads'); shut.onclick = () => { away = true; root.hidden = true; };
+  const left = s => s < 60 ? `נשארו ${Math.max(1, Math.round(s))} שנ׳` : s < 3600 ? `נשארו ${Math.round(s / 60)} דק׳` : `נשארו ${(s / 3600).toFixed(1)} שע׳`;
+  function draw() {
+    due = null; const all = [...rows.values()], open = all.filter(r => !['done', 'failed', 'rejected'].includes(r.state)), bad = all.filter(r => ['failed', 'rejected'].includes(r.state)).length, good = all.filter(r => r.state === 'done').length, total = all.reduce((a, r) => a + r.size, 0), got = all.reduce((a, r) => a + (r.state === 'done' ? r.size : r.done), 0), now = performance.now(), come = all.every(r => /(^|:)i\d/.test(r.key)), part = total ? got / total : open.length ? 0 : 1;
+    if (at && now - at > 400) { const v = Math.max(0, (got - seen) / (now - at) * 1000); speed = speed ? speed * .7 + v * .3 : v; seen = got; at = now; } else if (!at) { at = now; seen = got; }
+    const n = all.length === 1 ? 'קובץ אחד' : `${all.length} קבצים`; title.textContent = open.length ? come ? `מקבל ${n}` : `שולח ${n}` : bad ? good ? `${good} עברו, ${bad} לא עברו` : all.some(r => r.state === 'rejected') ? 'הצד השני לא קיבל את הקבצים' : 'ההעברה הופסקה' : come ? `התקבלו: ${n}` : `נשלחו: ${n}`;
+    pct.textContent = open.length ? Math.floor(part * 100) + '%' : ''; bar.value = part; const wait = open.length && open.every(r => r.state === 'waiting') && !got; line.textContent = !open.length ? amount(size(got)) : wait ? 'ממתין לאישור' : amount(size(got), ' / ', size(total)) + (speed > 1000 ? ', ' + amount(size(speed), '/s') : ''); if (open.length && !wait && speed > 1000 && total - got > speed) line.append(', ', mk('span', '', left((total - got) / speed)));
+    const show = open.filter(r => r.done > 0).concat(open.filter(r => !r.done)).slice(0, 4); list.replaceChildren(...show.map(r => { const li = mk('li'), b = mk('bdi', '', r.name); b.dataset.raw = 1; li.append(b, mk('span', '', r.size ? Math.floor(r.done / r.size * 100) + '%' : '')); return li; })); root.classList.toggle('bad', !open.length && bad > 0); stopB.hidden = !open.length || !cancel; openB.hidden = open.length > 0 || !come || !good; if (!away) root.hidden = false;
+    clearTimeout(hide); if (!open.length) hide = setTimeout(() => { root.hidden = true; rows.clear(); speed = at = seen = 0; away = false; tell?.(null); }, bad ? 15000 : 6000); else due = setTimeout(draw, 250); tell?.({ title: title.textContent, pct: pct.textContent, part, line: line.textContent, on: open.length > 0, bad: bad > 0 });
+  }
+  return p => { let r = rows.get(p.key); if (!r) { if (rows.size && ![...rows.values()].some(r => !['done', 'failed', 'rejected'].includes(r.state))) { rows.clear(); speed = at = seen = 0; away = false; } rows.set(p.key, r = { key: p.key, name: '', size: 0, done: 0 }); } if (p.name) r.name = p.name; if (p.size !== undefined) r.size = p.size; if (p.done !== undefined) r.done = p.done; if (p.state) r.state = p.state; if (!due || ['done', 'failed', 'rejected'].includes(p.state)) { clearTimeout(due); due = setTimeout(draw, 30); } };
 }

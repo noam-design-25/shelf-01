@@ -41,27 +41,33 @@ function stop(why) {
   tries = 0; if (why === 'expired' || why === 'auth') { if (WIDE && pair) { mine = mine.filter(x => x.id !== pair.id); store(); } pair = null; try { localStorage.removeItem('karov'); } catch {} }
   cover(WHY[why] || WHY.off, !!pair);
 }
+// The same line watcher as on a computer: a weak signal means fewer frames and no sound, so the control itself keeps answering
+let roads = null, blink, line = null; const STEPS = ['phone', 'light', 'weak', 'rescue'];
+async function watchLine(peer, alive) {
+  let was = null; line = new Line(3); const first = lineOf([...(await peer.getStats()).values()]); if (first?.currentRoundTripTime) line.best = first.currentRoundTripTime * 1000;
+  const t = setInterval(async () => { if (!alive()) return clearInterval(t); const s = [...(await peer.getStats()).values()], v = s.find(x => x.type === 'inbound-rtp' && x.kind === 'video'), p = lineOf(s); if (!v || !p) return; line.ask(ctl); files.calm(line.lag || 0, Math.min(line.best, 500)); if (was) { const got = v.packetsReceived - was.packetsReceived, lost = Math.max(0, v.packetsLost - was.packetsLost); if (line.feed(line.delay((p.currentRoundTripTime || 0) * 1000), got + lost > 20 ? lost / (got + lost) : 0, 60, false)) ctl({ t: 'settings', quality: STEPS[line.level], codec: 'auto' }); $('bScreen').title = ''; document.body.classList.toggle('weak', line.level > 1); } was = v; }, 1000);
+}
 function connect() {
   if (!pair) return cover(WHY.expired); ended = false; ch = {}; if (!tries) cover('מתחבר…'); let sid, greeted = false; const queue = [], used = pair, nv = hex(crypto.getRandomValues(new Uint8Array(16)));
   const peer = pc = new RTCPeerConnection({ bundlePolicy: 'max-bundle' }), alive = () => peer === pc && !ended; window.__pc = pc;
-  ch.ctl = pc.createDataChannel('ctl'); ch.mouse = pc.createDataChannel('mouse', { ordered: false, maxRetransmits: 0 }); ch.files = pc.createDataChannel('files'); files = new Files(ch.files, { accept: async () => false, progress: sending });
+  ch.ctl = pc.createDataChannel('ctl'); ch.mouse = pc.createDataChannel('mouse', { ordered: false, maxRetransmits: 0 }); ch.files = pc.createDataChannel('files'); files = new Files(ch.files, { accept: async () => false, progress: sending }); const lane = pc.createDataChannel('lane', { ordered: false }), box = files; lane.onopen = () => box.lane(lane, true); roads?.close(); roads = new Roads(ctl, box, [], true); box.grow = () => roads.open(WIDE ? 10 : 3);
   pc.onicecandidate = e => e.candidate && sid && link.send({ t: 'sig', sid, data: { ice: e.candidate } });
-  pc.onconnectionstatechange = () => { if (alive() && ['failed', 'disconnected'].includes(peer.connectionState)) stop('lost'); };
+  pc.onconnectionstatechange = () => { if (alive() && peer.connectionState === 'failed') stop('lost'); clearTimeout(blink); if (alive() && peer.connectionState === 'disconnected') blink = setTimeout(() => { if (alive() && peer.connectionState !== 'connected') stop('lost'); }, WIDE ? 10000 : 2500); };
   pc.ontrack = e => { if (!live) return; if ('jitterBufferTarget' in e.receiver) e.receiver.jitterBufferTarget = WIDE ? 20 : 0; if (video.srcObject !== e.streams[0]) { video.srcObject = e.streams[0]; video.play().catch(() => {}); } };
   ch.ctl.onclose = () => { if (alive()) stop('lost'); };
   let c = null, chain = Promise.resolve();
   const proof = role => hmac(unhex(used.key), JSON.stringify(['karov-1', role, c.nh, nv, c.fpHost, c.fpViewer]));
-  ch.ctl.onmessage = e => { const m = parse(e.data); chain = chain.then(() => alive() && message(m)).catch(x => console.error(x)); };
+  ch.ctl.onmessage = e => { const m = parse(e.data); if (m.t === 'pong') return line?.answer(m.n); chain = chain.then(() => alive() && message(m)).catch(x => console.error(x)); };
   async function message(m) {
-    if (m.t === 'hello' && !greeted) { greeted = true; c = { nh: String(m.nh), fpHost: fingerprint(peer.remoteDescription), fpViewer: fingerprint(peer.localDescription) }; ctl({ t: 'auth', nv, proofs: [], resume: { id: used.id, proof: proof('viewer') }, name: /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Android/.test(navigator.userAgent) ? 'Android' : 'טלפון', settings: { quality: 'phone', codec: 'auto' } }); }
+    if (m.t === 'hello' && !greeted) { greeted = true; c = { nh: String(m.nh), fpHost: fingerprint(peer.remoteDescription), fpViewer: fingerprint(peer.localDescription) }; ctl({ t: 'auth', nv, proofs: [], resume: { id: used.id, proof: proof('viewer') }, name: /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Android/.test(navigator.userAgent) ? 'Android' : 'טלפון', settings: { quality: 'phone', codec: 'auto' }, caps: ['fast'] }); }
     else if (m.t === 'wait' && !live) cover('לאשר במחשב…'); else if (m.t === 'no') stop(m.reason);
-    else if (m.t === 'ok' && !live && c) { if (m.proof !== proof('host')) return stop('fake'); live = true; tries = 0; info = m.info || {}; if (m.pair) keep(m.pair); else keep(used); screens(info.displays); $('meta').textContent = info.platform === 'darwin' ? 'Cmd' : 'Win'; cover('ממתין לתמונה…'); timers.push(setTimeout(() => { if (alive() && !$('cover').hidden) stop('lost'); }, 14000)); }
-    else if (!live) return;
+    else if (m.t === 'ok' && !live && c) { if (m.proof !== proof('host')) return stop('fake'); live = true; tries = 0; info = m.info || {}; files.fast = !!info.extra?.includes('fast'); if (m.pair) keep(m.pair); else keep(used); screens(info.displays); $('meta').textContent = info.platform === 'darwin' ? 'Cmd' : 'Win'; cover('ממתין לתמונה…'); timers.push(setTimeout(() => { if (alive() && !$('cover').hidden) stop('lost'); }, WIDE ? 40000 : 14000)); watchLine(peer, alive); }
+    else if (!live) return; else if (m.t === 'lane' || m.t === 'lanes') roads?.heard(m).catch(() => {});
     else if (m.t === 'offer') { await peer.setRemoteDescription({ type: 'offer', sdp: m.sdp }); await peer.setLocalDescription(); if (alive()) ctl({ t: 'answer', sdp: tune(peer.localDescription.sdp) }); }
     else if (m.t === 'displays') screens(m.list); else if (m.t === 'display') shown = m.id; else if (m.t === 'nocapture') cover(WHY.capture); else if (m.t === 'end') stop('off');
   }
-  let asks = 0; const hi = setInterval(() => { if (!alive() || greeted) return clearInterval(hi); if (peer.connectionState === 'connected') { ctl({ t: 'hi' }); if (++asks > 10) stop('lost'); } }, 400);
-  timers.push(setTimeout(() => { if (alive() && !greeted) stop('lost'); }, WIDE ? 35000 : 12000));
+  let asks = 0; const hi = setInterval(() => { if (!alive() || greeted) return clearInterval(hi); if (peer.connectionState === 'connected') { ctl({ t: 'hi' }); if (++asks > (WIDE ? 40 : 10)) stop('lost'); } }, 400);
+  timers.push(setTimeout(() => { if (alive() && !greeted) stop('lost'); }, WIDE ? 60000 : 12000));
   link = (WIDE ? h => connectAway({ ...roomFor(used), brokers: BROKERS }, h) : h => connectServer(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`, h))({
     open: l => l.send({ t: 'join', to: 'local' }), close: () => { if (alive() && !greeted) stop('lost'); },
     message: async m => {
@@ -146,6 +152,7 @@ $('bEdit').onclick = () => { const v = pressed('bEdit', !isOn('bEdit')); T.blur(
 $('bTouch').onclick = () => pressed('bTouch', !direct());
 $('bSound').onclick = () => { video.muted = isOn('bSound'); pressed('bSound', !video.muted); $('bSound').firstChild.replaceWith(icon(video.muted ? 'mute' : 'sound')); video.play().catch(() => {}); };
 $('bScreen').onclick = () => { const i = list.findIndex(d => d.id === shown); shown = list[(i + 1) % list.length].id; ctl({ t: 'display', id: shown }); };
+$('bPaste').onclick = async () => { const t = await navigator.clipboard?.readText?.().catch(() => ''); for (let i = 0; t && i < Math.min(t.length, 5000); i += 400) ctl({ t: 'x', s: t.slice(i, i + 400) }); }; $('bPaste').hidden = !navigator.clipboard?.readText;
 $('bOff').onclick = () => { ctl({ t: 'leave' }); stop('off'); }; $('again').onclick = () => connect(); $('back').onclick = home; if (WIDE) { WHY.lost = 'המחשב לא עונה. לבדוק שהוא דולק, מחובר לאינטרנט, וש־Lineo פתוח בו'; WHY.declined = 'החיבור לא אושר במחשב'; }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') ctl({ t: 'up' }); else if (ended && pair && $('status').textContent === T(WHY.lost)) connect(); });
 load(); if (pair) connect(); else if (WIDE) home(); else cover('במחשב: שליטה מהטלפון, ולסרוק את הקוד עם המצלמה');
