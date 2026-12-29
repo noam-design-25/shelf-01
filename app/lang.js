@@ -527,7 +527,17 @@ const WORDS = [
   ["בלי תאריך סיום", "No end date"],
   ["חל מיד, גם על חיבור פתוח. מה שכבוי בחלון הראשי כבוי לכולם. מי שיודע את הסיסמה של המחשב נכנס לפי ההגדרות הכלליות, אז לא מוסרים אותה למי שמוגבל.", "Takes effect at once, open connections included. Whatever is off in the main window is off for everyone. Anyone who knows this computer's password enters with the general settings, so don't give it to someone you limit."],
   ["המחשב השני לא מקבל חיבור עכשיו, לפי השעות או התאריך שהוגדרו בו", "The other computer isn't accepting connections now, because of its set hours or end date"],
-  ["המחשב לא מקבל חיבור עכשיו, לפי השעות שהוגדרו בו", "The computer isn't accepting connections now, because of its set hours"]
+  ["המחשב לא מקבל חיבור עכשיו, לפי השעות שהוגדרו בו", "The computer isn't accepting connections now, because of its set hours"],
+  ["אתה מעודכן", "You're up to date"],
+  ["אין קשר לשרת העדכונים. לבדוק את החיבור לאינטרנט ולנסות שוב", "Can't reach the update server. Check the internet connection and try again"],
+  ["יש גרסה חדשה, והיא דורשת התקנה מלאה", "There is a new version, and it needs a full installation"],
+  ["נמצאה גרסה חדשה, אבל ההורדה נכשלה. אפשר לנסות שוב", "A new version was found, but the download failed. Try again"],
+  ["התקנה עכשיו", "Install now"],
+  ["המתגים דלוקים וזה עדיין מופיע?", "The switches are on and this still appears?"],
+  ["האישור שייך כנראה לעותק קודם של Lineo, וה־Mac מתעלם ממנו. האיפוס מוחק את שני האישורים של Lineo בלבד, ואז נותנים אותם מחדש.", "The permission probably belongs to an earlier copy of Lineo, so the Mac ignores it. The reset removes only Lineo's two permissions, and then you give them again."],
+  ["איפוס האישורים של Lineo", "Reset Lineo's permissions"],
+  ["האישורים אופסו. עכשיו פותחים את ההגדרות בשתי השורות, מדליקים את Lineo ומפעילים מחדש", "Permissions reset. Now open the settings from both rows, switch Lineo on and restart"],
+  ["האיפוס לא הצליח. אפשר למחוק את Lineo מהרשימה בהגדרות המערכת עם הכפתור −", "The reset failed. Remove Lineo from the list in System Settings with the − button"]
 ];
 const HEB = /[\u0590-\u05ff]/, exact = new Map(), forms = [], quote = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 for (const [h, e] of WORDS) { if (h.includes('{') || h.includes('Lineo')) forms.push([new RegExp('^' + h.split(/(\{\}|\{L\}|Lineo)/).map(p => p === '{}' ? '([^]+?)' : p === '{L}' || p === 'Lineo' ? '([^\\n]{1,40}?)' : quote(p)).join('') + '$'), (h.match(/\{\}|\{L\}|Lineo/g) || []), e, h.replace(/\{L?\}/g, '').length]); if (!h.includes('{')) exact.set(h, e); }
