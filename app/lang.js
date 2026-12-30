@@ -757,7 +757,16 @@ const WORDS = [
   ["יש בו שרת ממסר אחר משלך.", "It uses a different relay server from yours."],
   ["אין בו שרת ממסר, אז מחלק מרשתות הסלולר אי אפשר יהיה להתחבר אליו.", "It has no relay server, so it can't be reached from some mobile networks."],
   ["להעביר אליו את שרת הממסר שלי", "Give it my relay server"],
-  ["שרת הממסר הוגדר שם", "The relay server is set there"]
+  ["שרת הממסר הוגדר שם", "The relay server is set there"],
+  ["מסך נעילה וחלונות מנהל", "Lock screen and administrator windows"],
+  ["מי יכול לראות ולהפעיל אותם", "Who may see and use them"],
+  ["רק מחשבים וטלפונים שמאושרים תמיד", "Only computers and phones that are always allowed"],
+  ["כל מי שמחובר, גם חד פעמי", "Everyone who connects, even once"],
+  ["Lineo Access פועל. אפשר לשלוט מרחוק גם במסך הנעילה, בחלונות האישור של Windows ובתוכנות שרצות כמנהל.", "Lineo Access is running. The lock screen, Windows permission prompts and programs that run as administrator can be controlled remotely too."],
+  ["Lineo Access שמותקן כאן לא מתאים לגרסה הזאת. צריך להתקין אותו מחדש.", "The Lineo Access installed here doesn't fit this version. Install it again."],
+  ["Lineo Access מותקן, אבל לא עונה. מפעילים את המחשב מחדש, ואם זה לא עוזר מתקינים אותו שוב.", "Lineo Access is installed but doesn't answer. Restart the computer, and if that doesn't help install it again."],
+  ["בלי הרכיב Lineo Access, מי שמחובר מרחוק לא רואה את המסכים האלה ולא יכול להפעיל אותם.", "Without Lineo Access, whoever connects remotely can't see or use these screens."],
+  ["במחשב פתוח מסך מוגן של Windows. רק מי שיושב שם יכול לאשר", "A protected Windows screen is open on the computer. Only whoever sits there can approve it"]
 ];
 const HEB = /[\u0590-\u05ff]/, exact = new Map(), forms = [], quote = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 for (const [h, e] of WORDS) { if (h.includes('{') || h.includes('Lineo')) forms.push([new RegExp('^' + h.split(/(\{\}|\{L\}|Lineo)/).map(p => p === '{}' ? '([^]+?)' : p === '{L}' || p === 'Lineo' ? '([^\\n]{1,40}?)' : quote(p)).join('') + '$'), (h.match(/\{\}|\{L\}|Lineo/g) || []), e, h.replace(/\{L?\}/g, '').length]); if (!h.includes('{')) exact.set(h, e); }
