@@ -832,7 +832,16 @@ const WORDS = [
   ["המחשב לא קיבל את הסיסמה", "The computer did not accept the password"],
   ["רווח", "Space"],
   ["כיבוי הכניסה", "Turn off entry"],
-  ["מוכן", "Done"]
+  ["מוכן", "Done"],
+  ["הגדלת החלון", "Enlarge window"],
+  ["הקטנת החלון", "Shrink window"],
+  ["סגירת החלון", "Close window"],
+  ["מזעור החלון", "Minimize window"],
+  ["חלון לחצי שמאל", "Window to left half"],
+  ["חלון לחצי ימין", "Window to right half"],
+  ["הקטנת התמונה", "Zoom out"],
+  ["הגדלת התמונה", "Zoom in"],
+  ["לגרור חלון: נוגעים, ומיד נוגעים שוב וגוררים", "To drag a window: tap, then touch again right away and drag"]
 ];
 const HEB = /[\u0590-\u05ff]/, exact = new Map(), forms = [], quote = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 for (const [h, e] of WORDS) { if (h.includes('{') || h.includes('Lineo')) forms.push([new RegExp('^' + h.split(/(\{\}|\{L\}|Lineo)/).map(p => p === '{}' ? '([^]+?)' : p === '{L}' || p === 'Lineo' ? '([^\\n]{1,40}?)' : quote(p)).join('') + '$'), (h.match(/\{\}|\{L\}|Lineo/g) || []), e, h.replace(/\{L?\}/g, '').length]); if (!h.includes('{')) exact.set(h, e); }

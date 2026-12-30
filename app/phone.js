@@ -117,25 +117,31 @@ const fingers = new Map(); let g = null, held = false;
 const point = e => { const r = stage.getBoundingClientRect(); return { x: clamp((e.clientX - r.left - fit.x) / fit.w), y: clamp((e.clientY - r.top - fit.y) / fit.h) }; };
 const two = () => { const [a, b] = [...fingers.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
 const pad = $('pad'), touchy = e => e.currentTarget === stage && direct(), surfaces = [stage, pad];
+// As on a laptop: touch, then touch again and move, and the window comes along. The button of a touch is let go a moment late, so the second touch can carry on with it.
+let latch = false, grips = 0, tapped = null; // latch: the drag button is on; grips: a mouse button is held by another finger
+const tapDone = () => { if (!tapped) return; clearTimeout(tapped); tapped = null; press(0, false); };
 const down = e => {
   if (!live) return; e.preventDefault(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch {} fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (fingers.size === 1) { g = { t: performance.now(), go: 0, n: 1 }; if (touchy(e)) { cur = point(e); moved(); } g.timer = setTimeout(() => { if (g && g.n === 1 && !g.moving) hold(true); }, 420); }
-  else if (fingers.size === 2) { clearTimeout(g?.timer); if (held) hold(false); g = { ...g, t: g.t, n: 2, moving: false, start: two(), last: two(), z: zoom }; }
+  if (fingers.size === 1) { const carry = !!tapped && !touchy(e); if (carry) { clearTimeout(tapped); tapped = null; } else tapDone(); g = { t: performance.now(), go: 0, n: 1, carry }; if (touchy(e)) { cur = g.from = point(e); moved(); } if (!grips && !latch && !carry) g.timer = setTimeout(() => { if (g && g.n === 1 && !g.moving) hold(true); }, 420); }
+  else if (fingers.size === 2) { clearTimeout(g?.timer); if (g?.carry && !held) press(0, false); if (held && !latch) hold(false); if (g) g.carry = false; g = { ...g, t: g.t, n: 2, moving: false, start: two(), last: two(), z: zoom }; }
 };
 const drag = e => {
   const f = fingers.get(e.pointerId); if (!f || !g) return; const dx = e.clientX - f.x, dy = e.clientY - f.y; f.x = e.clientX; f.y = e.clientY;
   if (g.n === 1) {
-    g.go += Math.hypot(dx, dy); if (!g.moving && g.go > 7) { g.moving = true; clearTimeout(g.timer); } if (!g.moving && !held) return;
-    if (touchy(e)) cur = point(e); else { const sp = Math.min(2.6, 1 + Math.hypot(dx, dy) / 14) * LOOK.speed; cur = { x: clamp(cur.x + dx * sp / fit.w), y: clamp(cur.y + dy * sp / fit.h) }; } moved();
+    g.go += Math.hypot(dx, dy); if (!g.moving && g.go > (g.carry ? 3 : 7)) { g.moving = true; clearTimeout(g.timer); if (g.carry && !held) { held = true; $('dot').classList.add('held'); buzz(15); } else if (touchy(e) && !held && !grips) { cur = g.from; hold(true); } } if (!g.moving && !held) return;
+    if (touchy(e)) cur = point(e); else { const sp = Math.min(2.6, .4 + Math.hypot(dx, dy) / 6.5) * LOOK.speed; /* slow is exact, enough for the edge of a window */ cur = { x: clamp(cur.x + dx * sp / fit.w), y: clamp(cur.y + dy * sp / fit.h) }; } moved();
   } else if (fingers.size === 2) {
-    const n = two(); if (!g.mode && Math.abs(n.d - g.start.d) > 28) g.mode = 'zoom'; else if (!g.mode && Math.hypot(n.x - g.start.x, n.y - g.start.y) > 10) g.mode = 'scroll';
-    if (g.mode) g.moving = true; if (g.mode === 'zoom') { zoom = Math.min(6, Math.max(1, g.z * n.d / g.start.d)); layout(); } if (g.mode === 'scroll') roll((g.last.x - n.x) * 2, (g.last.y - n.y) * 2); g.last = n;
+    const n = two(); const open = Math.abs(n.d - g.start.d), slide = Math.hypot(n.x - g.start.x, n.y - g.start.y); if (!g.mode && open > 14 && open > slide * 1.3) g.mode = 'zoom'; else if (!g.mode && slide > 12 && slide >= open) g.mode = 'scroll';
+    if (g.mode) g.moving = true; if (g.mode === 'zoom') { setZoom(g.z * n.d / g.start.d); } if (g.mode === 'scroll') roll((g.last.x - n.x) * 2, (g.last.y - n.y) * 2); g.last = n;
   }
 };
+const setZoom = z => { zoom = Math.min(6, Math.max(1, z)); $('zOut').hidden = zoom <= 1; layout(); }; $('zIn').onclick = () => setZoom(zoom * 1.5); $('zOut').onclick = () => setZoom(zoom < 1.6 ? 1 : zoom / 1.5);
 const roll = (dx, dy) => { const k = LOOK.wheel * (LOOK.flip ? -1 : 1); ctl({ t: 'w', dx: dx * k, dy: dy * k, ...cur }); };
 function lift(e) {
   if (!fingers.delete(e.pointerId) || !g) return; if (fingers.size) return; clearTimeout(g.timer); const quick = performance.now() - g.t < 380;
-  if (held) hold(false); else if (!g.moving && quick && e.type === 'pointerup') click(g.n === 2 ? 2 : 0); g = null;
+  if (latch) { g = null; return; }
+  if (held) hold(false); else if (g.carry) { press(0, false); if (e.type === 'pointerup') click(0); }
+  else if (!g.moving && quick && !grips && e.type === 'pointerup') { if (g.n === 2) click(2); else if (touchy(e)) click(0); else { press(0, true); tapped = setTimeout(tapDone, 160); } } g = null;
 }
 for (const x of surfaces) { x.addEventListener('pointerdown', down); x.addEventListener('pointermove', drag); x.addEventListener('pointerup', lift); x.addEventListener('pointercancel', lift); } document.addEventListener('gesturestart', e => e.preventDefault()); document.addEventListener('contextmenu', e => e.preventDefault());
 
@@ -188,7 +194,7 @@ const pressed = (id, v) => { $(id).setAttribute('aria-pressed', v); return v; },
 $('bKeys').onclick = () => { const v = pressed('bKeys', !isOn('bKeys')); $('keys').hidden = !v; if (v) { for (const [b, d] of Object.entries(DECKS)) { pressed(b, false); $(d).hidden = true; } more(false); reset(); typed.focus({ preventScroll: true }); } else typed.blur(); };
 typed.addEventListener('blur', () => { if (!isOn('bLap')) { mods.clear(); showMods(); } setTimeout(() => { if (document.activeElement !== typed) { pressed('bKeys', false); $('keys').hidden = true; } }, 150); });
 const DECKS = { bLap: 'lap', bEdit: 'edit', bMouse: 'mouse', bShort: 'short' }; function deck(id) { for (const [b, d] of Object.entries(DECKS)) { const v = b === id && !isOn(b); pressed(b, v); $(d).hidden = !v; } if (id) { typed.blur(); pressed('bKeys', false); $('keys').hidden = true; } more(false); }
-for (const b of Object.keys(DECKS)) $(b).onclick = () => { if (b === 'bShort') shorts(); if (b === 'bLap') lapShow(); deck(b); if (!isOn('bLap')) { mods.clear(); showMods(); } };
+for (const b of Object.keys(DECKS)) $(b).onclick = () => { if (b === 'bShort') shorts(); if (b === 'bLap') { lapShow(); try { if (!localStorage.getItem('lineo-tip') && !isOn('bLap')) { localStorage.setItem('lineo-tip', 1); toast('לגרור חלון: נוגעים, ומיד נוגעים שוב וגוררים', 7000); } } catch {} } deck(b); if (!isOn('bLap')) { mods.clear(); showMods(); } };
 function more(v) { $('sheet').hidden = !v; $('bMore').setAttribute('aria-expanded', v); if (v) powersShow(); else $('powSay').textContent = ''; } $('bMore').onclick = () => more($('sheet').hidden); $('sheet').onclick = e => { if (e.target === $('sheet')) more(false); };
 $('bTouch').onclick = () => { pressed('bTouch', !direct()); more(false); };
 $('bSound').onclick = () => { video.muted = isOn('bSound'); pressed('bSound', !video.muted); $('bSound').firstChild.replaceWith(icon(video.muted ? 'mute' : 'sound')); video.play().catch(() => {}); };
@@ -205,14 +211,14 @@ $('lang').onclick = () => { const l = langNow() === 'en' ? 'he' : 'en'; try { lo
 
 /* ---------- around the picture ---------- */
 let lock = null; async function awake() { try { if (live && !lock) { lock = await navigator.wakeLock?.request('screen'); lock?.addEventListener('release', () => { lock = null; }); } } catch {} }
-function around(v) { $('pill').hidden = $('goBack').hidden = !v; $('pName').textContent = info.name || ''; $('pMs').textContent = ''; native({ t: 'awake', on: v }); if (v) { awake(); clearInterval(around.t); around.t = setInterval(snap, 20000); } else { clearInterval(around.t); lock?.release().catch(() => {}); lock = null; more(false); deck(); toast(''); } }
+function around(v) { latch = held = false; grips = 0; clearTimeout(tapped); tapped = null; pressed('mHold', false); pressed('pHold', false); $('dot').classList.remove('held'); $('zooms').hidden = !v; setZoom(1); $('pill').hidden = $('goBack').hidden = !v; $('pName').textContent = info.name || ''; $('pMs').textContent = ''; native({ t: 'awake', on: v }); if (v) { awake(); clearInterval(around.t); around.t = setInterval(snap, 20000); } else { clearInterval(around.t); lock?.release().catch(() => {}); lock = null; more(false); deck(); toast(''); } }
 function showMs(ms) { $('pMs').textContent = `${Math.round(ms)} ms`; $('pMs').className = $('pDot').className = ms < 90 ? 'good' : ms < 250 ? 'fair' : 'poor'; return true; }
 function toast(t, ms = 3000) { clearTimeout(toast.t); $('sent').hidden = !t; $('sent').textContent = t; if (t) toast.t = setTimeout(() => { $('sent').hidden = true; }, ms); }
 // The last picture of every computer stays on this phone only
 const shot = id => { try { return localStorage.getItem('lineo-pic-' + id); } catch { return null; } }; function snap() { if (!WIDE || !video.videoWidth || !pair) return; try { const c = document.createElement('canvas'); c.width = 320; c.height = Math.round(320 * video.videoHeight / video.videoWidth); c.getContext('2d').drawImage(video, 0, 0, c.width, c.height); localStorage.setItem('lineo-pic-' + pair.id, c.toDataURL('image/jpeg', .6)); } catch {} }
 // Mouse buttons under the thumb, for exact work
-const tapBtn = (id, b) => { const e = $(id); quiet(e); e.onpointerdown = ev => { ev.preventDefault(); try { e.setPointerCapture(ev.pointerId); } catch {} press(b, true); buzz(8); }; e.onpointerup = e.onpointercancel = () => press(b, false); }; tapBtn('mL', 0); tapBtn('mR', 2); tapBtn('pL', 0); tapBtn('pR', 2);
-$('mHold').onclick = () => { const v = pressed('mHold', !isOn('mHold')); hold(v); }; $('mTwice').onclick = () => { click(0); setTimeout(() => click(0), 70); };
+const tapBtn = (id, b) => { const e = $(id); quiet(e); e.onpointerdown = ev => { ev.preventDefault(); try { e.setPointerCapture(ev.pointerId); } catch {} if (e.on) return; e.on = true; tapDone(); grips++; press(b, true); buzz(8); }; e.onpointerup = e.onpointercancel = () => { if (!e.on) return; e.on = false; grips--; press(b, false); }; }; tapBtn('mL', 0); tapBtn('mR', 2); tapBtn('pL', 0); tapBtn('pR', 2);
+$('mHold').onclick = $('pHold').onclick = () => { latch = !latch; pressed('mHold', latch); pressed('pHold', latch); tapDone(); hold(latch); }; $('mTwice').onclick = () => { click(0); setTimeout(() => click(0), 70); };
 { let y = null; const w = $('wheel'); w.onpointerdown = e => { y = e.clientY; w.setPointerCapture(e.pointerId); }; w.onpointermove = e => { if (y === null) return; const d = y - e.clientY; if (Math.abs(d) < 3) return; y = e.clientY; roll(0, d * 4); }; w.onpointerup = w.onpointercancel = () => { y = null; }; }
 function shorts() { $('short').replaceChildren(...(COMBOS[info.platform] || COMBOS.win32).map(([t, ...k]) => { const b = document.createElement('button'); const n = document.createElement('span'), w = document.createElement('small'); n.textContent = t; w.dir = 'ltr'; w.textContent = k.map(c => CAP(info.platform)[c]?.() || c.replace(/Left$|^Key|^Digit/g, '')).join(' '); b.append(n, w); b.onclick = () => { for (const c of k) key(c, true); for (const c of [...k].reverse()) key(c, false); buzz(8); }; return b; })); }
 $('qual').onchange = () => { ctl({ t: 'settings', quality: $('qual').value || STEPS[line?.level || 0], codec: 'auto' }); more(false); };
