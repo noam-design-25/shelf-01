@@ -766,7 +766,15 @@ const WORDS = [
   ["Lineo Access שמותקן כאן לא מתאים לגרסה הזאת. צריך להתקין אותו מחדש.", "The Lineo Access installed here doesn't fit this version. Install it again."],
   ["Lineo Access מותקן, אבל לא עונה. מפעילים את המחשב מחדש, ואם זה לא עוזר מתקינים אותו שוב.", "Lineo Access is installed but doesn't answer. Restart the computer, and if that doesn't help install it again."],
   ["בלי הרכיב Lineo Access, מי שמחובר מרחוק לא רואה את המסכים האלה ולא יכול להפעיל אותם.", "Without Lineo Access, whoever connects remotely can't see or use these screens."],
-  ["במחשב פתוח מסך מוגן של Windows. רק מי שיושב שם יכול לאשר", "A protected Windows screen is open on the computer. Only whoever sits there can approve it"]
+  ["במחשב פתוח מסך מוגן של Windows. רק מי שיושב שם יכול לאשר", "A protected Windows screen is open on the computer. Only whoever sits there can approve it"],
+  ["צריך להעביר את Lineo ליישומים", "Lineo needs to move to Applications"],
+  ["Lineo נפתח מתיקייה אחרת, למשל ״הורדות״, ולכן ה־Mac לא שומר לו אישורים. לחיצה אחת מעבירה אותו ופותחת אותו משם. אחר כך נותנים את שני האישורים פעם אחת.", "Lineo was opened from another folder, such as Downloads, so the Mac doesn't keep its permissions. One click moves it and opens it from there. Then you give the two permissions once."],
+  ["העברה ליישומים ופתיחה מחדש", "Move to Applications and reopen"],
+  ["מעביר…", "Moving…"],
+  ["ההעברה לא הצליחה. סוגרים את Lineo, גוררים אותו ב־Finder לתיקיית היישומים ופותחים משם", "The move failed. Quit Lineo, drag it to the Applications folder in Finder and open it from there"],
+  ["האישור שייך כנראה לעותק קודם של Lineo, וה־Mac מתעלם ממנו. לחיצה אחת מוחקת את הרישום הישן, פותחת את Lineo מחדש ומביאה אותך לרשימה. שם מדליקים אותו פעם אחת.", "The permission probably belongs to an earlier copy of Lineo, so the Mac ignores it. One click removes the old entry, reopens Lineo and takes you to the list. Switch it on there once."],
+  ["לתקן את האישורים", "Fix the permissions"],
+  ["הרישום הישן נמחק, ו־Lineo נפתח מחדש. ברשימה שתיפתח מדליקים את Lineo", "The old entry was removed and Lineo is reopening. In the list that opens, switch Lineo on"]
 ];
 const HEB = /[\u0590-\u05ff]/, exact = new Map(), forms = [], quote = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 for (const [h, e] of WORDS) { if (h.includes('{') || h.includes('Lineo')) forms.push([new RegExp('^' + h.split(/(\{\}|\{L\}|Lineo)/).map(p => p === '{}' ? '([^]+?)' : p === '{L}' || p === 'Lineo' ? '([^\\n]{1,40}?)' : quote(p)).join('') + '$'), (h.match(/\{\}|\{L\}|Lineo/g) || []), e, h.replace(/\{L?\}/g, '').length]); if (!h.includes('{')) exact.set(h, e); }
