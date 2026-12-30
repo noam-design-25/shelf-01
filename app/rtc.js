@@ -17,6 +17,9 @@ function serverUrl(s) {
   if (!/^wss?:\/\//.test(s)) s = (/^(\d|localhost|\[)/.test(s) ? 'ws://' : 'wss://') + s;
   return s;
 }
+// What to say when the other screen is locked and cannot be shown
+const DARK = { install: 'המחשב נעול, ו־Windows לא נותן לצלם מסך נעול. כדי להיכנס מרחוק מתקינים בו פעם אחת את Lineo Access. התמונה תחזור לבד כשיפתחו אותו שם', guest: 'במחשב פתוח מסך מוגן של Windows. רואים אותו רק מחשבים וטלפונים שאושרו שם עם "לאפשר תמיד"', mac: 'ה־Mac נעול, ולכן אין תמונה. היא תחזור לבד כשיפתחו אותו שם', plain: 'המחשב נעול, ולכן אין תמונה. היא תחזור לבד כשיפתחו אותו שם' };
+const darkSay = m => DARK[m.why] || (m.os === 'win32' ? 'המחשב לא מצליח לצלם את המסך. אם הוא נעול או שהמסך שלו כבוי, צריך לפתוח אותו שם' : 'המחשב לא מצליח לצלם את המסך. ב־Mac צריך לאשר שם "הקלטת מסך" בהגדרות המערכת');
 // Shortcuts by the kind of computer on the other side
 const COMBOS = { darwin: [['מעבר בין תוכנות', 'MetaLeft', 'Tab'], ['חיפוש Spotlight', 'MetaLeft', 'Space'], ['כל החלונות', 'ControlLeft', 'ArrowUp'], ['סגירת תוכנה תקועה', 'MetaLeft', 'AltLeft', 'Escape'], ['צילום מסך', 'MetaLeft', 'ShiftLeft', 'Digit5'], ['החלפת שפה', 'ControlLeft', 'Space'], ['נעילת המחשב', 'ControlLeft', 'MetaLeft', 'KeyQ']], win32: [['מעבר בין תוכנות', 'AltLeft', 'Tab'], ['תפריט התחל', 'MetaLeft'], ['כל החלונות', 'MetaLeft', 'Tab'], ['שולחן העבודה', 'MetaLeft', 'KeyD'], ['מנהל המשימות', 'ControlLeft', 'ShiftLeft', 'Escape'], ['צילום מסך', 'MetaLeft', 'ShiftLeft', 'KeyS'], ['החלפת שפה', 'AltLeft', 'ShiftLeft'], ['סייר הקבצים', 'MetaLeft', 'KeyE']] };
 const CAP = p => ({ MetaLeft: () => p === 'darwin' ? 'Cmd' : 'Win', ControlLeft: () => 'Ctrl', AltLeft: () => p === 'darwin' ? 'Option' : 'Alt', ShiftLeft: () => 'Shift', Escape: () => 'Esc', ArrowUp: () => '↑' });

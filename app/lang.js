@@ -774,7 +774,17 @@ const WORDS = [
   ["ההעברה לא הצליחה. סוגרים את Lineo, גוררים אותו ב־Finder לתיקיית היישומים ופותחים משם", "The move failed. Quit Lineo, drag it to the Applications folder in Finder and open it from there"],
   ["האישור שייך כנראה לעותק קודם של Lineo, וה־Mac מתעלם ממנו. לחיצה אחת מוחקת את הרישום הישן, פותחת את Lineo מחדש ומביאה אותך לרשימה. שם מדליקים אותו פעם אחת.", "The permission probably belongs to an earlier copy of Lineo, so the Mac ignores it. One click removes the old entry, reopens Lineo and takes you to the list. Switch it on there once."],
   ["לתקן את האישורים", "Fix the permissions"],
-  ["הרישום הישן נמחק, ו־Lineo נפתח מחדש. ברשימה שתיפתח מדליקים את Lineo", "The old entry was removed and Lineo is reopening. In the list that opens, switch Lineo on"]
+  ["הרישום הישן נמחק, ו־Lineo נפתח מחדש. ברשימה שתיפתח מדליקים את Lineo", "The old entry was removed and Lineo is reopening. In the list that opens, switch Lineo on"],
+  ["גרסה {}", "Version {}"],
+  ["Lineo {} כאן, {} במחשב השני", "Lineo {} here, {} on the other computer"],
+  ["המחשב נעול, ו־Windows לא נותן לצלם מסך נעול. כדי להיכנס מרחוק מתקינים בו פעם אחת את Lineo Access. התמונה תחזור לבד כשיפתחו אותו שם", "The computer is locked, and Windows doesn't let a locked screen be captured. To get in remotely, install Lineo Access on it once. The picture returns by itself when it is unlocked there"],
+  ["במחשב פתוח מסך מוגן של Windows. רואים אותו רק מחשבים וטלפונים שאושרו שם עם \"לאפשר תמיד\"", "A protected Windows screen is open there. Only computers and phones allowed there with \"Always allow\" can see it"],
+  ["ה־Mac נעול, ולכן אין תמונה. היא תחזור לבד כשיפתחו אותו שם", "The Mac is locked, so there is no picture. It returns by itself when it is unlocked there"],
+  ["המחשב נעול, ולכן אין תמונה. היא תחזור לבד כשיפתחו אותו שם", "The computer is locked, so there is no picture. It returns by itself when it is unlocked there"],
+  ["המחשב לא מצליח לצלם את המסך. אם הוא נעול או שהמסך שלו כבוי, צריך לפתוח אותו שם", "The computer can't capture its screen. If it is locked or its display is off, unlock it there"],
+  ["המחשב לא מצליח לצלם את המסך. ב־Mac צריך לאשר שם \"הקלטת מסך\" בהגדרות המערכת", "The computer can't capture its screen. On a Mac, allow \"Screen Recording\" there in System Settings"],
+  ["המחשב השני נעול, אז אין מי שיאשר שם. אפשר להיכנס עם הסיסמה שלו", "The other computer is locked, so nobody can approve there. You can get in with its password"],
+  ["הסיסמה נכונה, אבל המחשב השני נעול ודורש אישור של מי שיושב שם. כדי להיכנס בלי אישור, צריך לאשר פעם אחת \"לאפשר תמיד\" כשהוא פתוח", "The password is right, but the other computer is locked and needs approval from whoever sits there. To get in without it, choose \"Always allow\" there once while it is unlocked"]
 ];
 const HEB = /[\u0590-\u05ff]/, exact = new Map(), forms = [], quote = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 for (const [h, e] of WORDS) { if (h.includes('{') || h.includes('Lineo')) forms.push([new RegExp('^' + h.split(/(\{\}|\{L\}|Lineo)/).map(p => p === '{}' ? '([^]+?)' : p === '{L}' || p === 'Lineo' ? '([^\\n]{1,40}?)' : quote(p)).join('') + '$'), (h.match(/\{\}|\{L\}|Lineo/g) || []), e, h.replace(/\{L?\}/g, '').length]); if (!h.includes('{')) exact.set(h, e); }
