@@ -29,18 +29,28 @@ function load() {
   let s = location.hash; if (!s) try { s = localStorage.getItem('karov') || ''; } catch {} const m = /^#([0-9a-f-]{36})\.([0-9a-f]{64})$/.exec(s); pair = m && { id: m[1], key: m[2] }; }
 let blind = false; const goBack = () => { more(false); if (live) ctl({ t: 'leave' }); if (!ended) stop('off'); if (WIDE && mine.length) home(); };
 const WHY = { expired: 'הקוד כבר לא בתוקף. במחשב: שליטה מהטלפון, ולסרוק קוד חדש', auth: 'הקוד כבר לא בתוקף. במחשב: שליטה מהטלפון, ולסרוק קוד חדש', fake: 'המחשב לא הוכיח את זהותו, ולכן החיבור נותק', lost: 'אין קשר למחשב. לבדוק ש־Lineo פתוח בו ושהטלפון באותה רשת Wi-Fi', capture: 'המחשב לא מצליח לצלם את המסך. ב־Mac צריך לאשר הקלטת מסך', off: 'מנותק', nonet: 'אין קשר לשרתי התיאום. לבדוק שיש אינטרנט בטלפון', asleep: 'המחשב לא עונה. לבדוק שהוא דולק, מחובר לאינטרנט, וש־Lineo פתוח בו', blocked: 'המחשב ענה, אבל הרשת חוסמת חיבור ישיר. לנסות מרשת אחרת, או להגדיר במחשב שרת ממסר: הגדרות, חיבור מרחוק', hours: 'המחשב לא מקבל חיבור עכשיו, לפי השעות שהוגדרו בו' };
-function cover(t, again) { $('cover').hidden = false; $('status').textContent = t; $('again').hidden = !again; $('name').textContent = info.name || pair?.name || 'Lineo'; $('mine').hidden = true; $('name').hidden = $('status').hidden = false; $('cover').className = again || !pair ? '' : 'busy'; { const s = pair && WIDE && shot(pair.id); $('art').hidden = !s; if (s) $('artPic').src = s; } $('back').hidden = !WIDE || !mine.length || !again && !pair; hushList(); }
+function cover(t, again) { $('join').hidden = true; $('add').hidden = !WIDE || !!pair; $('cover').hidden = false; $('status').textContent = t; $('again').hidden = !again; $('name').textContent = info.name || pair?.name || 'Lineo'; $('mine').hidden = true; $('name').hidden = $('status').hidden = false; $('cover').className = again || !pair ? '' : 'busy'; { const s = pair && WIDE && shot(pair.id); $('art').hidden = !s; if (s) $('artPic').src = s; } $('back').hidden = !WIDE || !mine.length || !again && !pair; hushList(); }
 function hushList() { meet?.close(); meet = null; clearInterval(hushList.t); }
+// A computer that is far away: its number and the password chosen for it become the key of the meeting room, here on the phone
+async function entryPair(num, pass) { const id = num.toLowerCase().replace(/[^a-z0-9]/g, ''), k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass.normalize('NFKC')), 'PBKDF2', false, ['deriveBits']), b = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode('lineo-entry:' + id), iterations: 600000 }, k, 256)); return { id: hmac(b, 'lineo-entry-id').slice(0, 32).replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-'), key: hex(b), entry: true }; }
+function joinForm(say = '') { hushList(); pair = null; info = {}; $('cover').hidden = false; $('cover').className = 'form'; for (const i of ['mine', 'name', 'status', 'again', 'art', 'install', 'add']) $(i).hidden = true; $('join').hidden = false; $('joinSay').textContent = say; $('back').hidden = !mine.length; (($('joinNum').value ? $('joinPass') : $('joinNum'))).focus(); }
+$('add').onclick = () => joinForm();
+$('join').onsubmit = async e => {
+  e.preventDefault(); const n = $('joinNum').value.trim(), p = $('joinPass').value, link = /#([0-9a-f-]{36})\.([0-9a-f]{64})$/.exec(n); if (link) { pair = { id: link[1], key: link[2] }; $('joinNum').value = ''; tries = 0; return connect(); }
+  if (n.toLowerCase().replace(/[^a-z0-9]/g, '').length !== 9) { $('joinSay').textContent = 'במספר יש 9 אותיות וספרות'; return $('joinNum').focus(); } if (!p) return $('joinPass').focus();
+  $('joinGo').disabled = true; $('joinSay').textContent = 'רגע…'; try { pair = await entryPair(n, p); tries = 0; connect(); } catch (x) { console.error(x); $('joinSay').textContent = 'הדפדפן הזה לא תומך בכניסה עם סיסמה'; } $('joinGo').disabled = false;
+};
 function home() { // every computer this phone may control, and which of them answers now
-  hushList(); pair = null; info = {}; if (!mine.length) { cover('במחשב: שליטה מהטלפון, ולסרוק את הקוד עם המצלמה'); return; } $('cover').hidden = false; $('again').hidden = $('back').hidden = true; $('install').hidden = !installSay(); $('name').hidden = $('status').hidden = $('art').hidden = true; $('cover').className = 'list'; const up = new Map(), rooms = mine.map(p => ({ p, ...roomFor(p) }));
+  hushList(); pair = null; info = {}; if (!mine.length) { cover('במחשב: שליטה מהטלפון, ולסרוק את הקוד עם המצלמה'); return; } $('join').hidden = true; $('add').hidden = false; $('cover').hidden = false; $('again').hidden = $('back').hidden = true; $('install').hidden = !installSay(); $('name').hidden = $('status').hidden = $('art').hidden = true; $('cover').className = 'list'; const up = new Map(), rooms = mine.map(p => ({ p, ...roomFor(p) }));
   const draw = () => $('mine').replaceChildren(...mine.map(p => { const li = document.createElement('li'), b = document.createElement('button'), s = document.createElement('span'), n = document.createElement('b'), w = document.createElement('small'), x = document.createElement('button'), on = Date.now() - (up.get(p.id) || 0) < 16000; li.className = on ? 'up' : ''; n.textContent = p.name; w.textContent = on ? 'זמין עכשיו' : 'לא עונה כרגע'; s.append(n, w); b.className = 'go'; const pic = shot(p.id); if (pic) { const im = document.createElement('img'); im.src = pic; im.alt = ''; b.append(im); } else { const e = document.createElement('i'); e.className = 'none'; e.append(icon('monitor')); b.append(e); } b.append(s); b.onclick = () => { pair = p; connect(); }; x.className = 'del'; x.append(icon('trash')); x.setAttribute('aria-label', `הסרת ${p.name}`); x.onclick = () => { if (x.dataset.sure) { mine = mine.filter(y => y !== p); store(); home(); } else { x.dataset.sure = 1; x.style.color = '#ff8f8f'; w.textContent = 'לחיצה נוספת על הפח מסירה אותו'; setTimeout(() => { if (x.isConnected) draw(); }, 3000); } }; li.append(b, x); return li; }));
   draw(); $('mine').hidden = false; const m = meet = new Meeting(BROKERS, () => {}), ping = () => { for (const r of rooms) { const k = m.rooms.get(roomOf(r.topic, 'v')); if (k) m.send(roomOf(r.topic, 'h'), k.key, { t: 'ping' }); } }; for (const r of rooms) m.join(roomOf(r.topic, 'v'), r.key, x => { if (x.t === 'pong') { const first = !up.has(r.p.id); up.set(r.p.id, Date.now()); if (first) draw(); } }); let n = 0; hushList.t = setInterval(() => { ping(); if (++n % 6 === 0) draw(); }, 1500);
 }
 let heard = false, lastWhy = '', iceNow = []; // heard: the computer answered, even if the picture never came
 function stop(why) {
   if (ended) return; const was = live; if (why === 'lost' && WIDE && !was) why = !link?.up?.() ? 'nonet' : heard ? 'blocked' : 'asleep'; lastWhy = why; if (was) snap(); around(false); ended = true; live = false; timers.forEach(clearTimeout); timers = []; ctl({ t: 'up' }); link?.close(); const p = pc; pc = null; setTimeout(() => p?.close(), 100); video.srcObject = null; $('type').blur();
-  if (['lost', 'nonet', 'asleep', 'blocked'].includes(why) && (was || tries) && tries < 20 && document.visibilityState === 'visible') { tries++; cover('החיבור נקטע, מתחבר מחדש…'); setTimeout(() => { if (ended) connect(); }, 1200); return; }
-  tries = 0; if (why === 'expired' || why === 'auth') { if (WIDE && pair) { mine = mine.filter(x => x.id !== pair.id); store(); } pair = null; try { localStorage.removeItem('karov'); } catch {} }
+  if (!pair?.entry && ['lost', 'nonet', 'asleep', 'blocked'].includes(why) && (was || tries) && tries < 20 && document.visibilityState === 'visible') { tries++; cover('החיבור נקטע, מתחבר מחדש…'); setTimeout(() => { if (ended) connect(); }, 1200); return; }
+  tries = 0; if (pair?.entry && ['lost', 'asleep', 'expired', 'auth'].includes(why)) { return joinForm(why === 'asleep' || why === 'lost' ? 'לא מצאתי מחשב כזה. לבדוק את המספר והסיסמה, ושהמחשב דולק ומחובר לאינטרנט' : 'המחשב לא קיבל את הסיסמה'); }
+  if (why === 'expired' || why === 'auth') { if (WIDE && pair) { mine = mine.filter(x => x.id !== pair.id); store(); } pair = null; try { localStorage.removeItem('karov'); } catch {} }
   cover(WHY[why] || WHY.off, !!pair);
 }
 // The same line watcher as on a computer: a weak signal means fewer frames and no sound, so the control itself keeps answering
@@ -63,7 +73,7 @@ function connect() {
   async function message(m) {
     if (m.t === 'hello' && !greeted) { greeted = true; c = { nh: String(m.nh), fpHost: fingerprint(peer.remoteDescription), fpViewer: fingerprint(peer.localDescription) }; ctl({ t: 'auth', nv, proofs: [], resume: { id: used.id, proof: proof('viewer') }, name: /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Android/.test(navigator.userAgent) ? 'Android' : 'טלפון', settings: { quality: $('qual').value || 'phone', codec: 'auto' }, caps: ['fast'] }); }
     else if (m.t === 'wait' && !live) cover('לאשר במחשב…'); else if (m.t === 'no') stop(m.reason);
-    else if (m.t === 'ok' && !live && c) { if (m.proof !== proof('host')) return stop('fake'); live = true; tries = 0; info = m.info || {}; files.fast = !!info.extra?.includes('fast'); if (m.pair) keep(m.pair); else keep(used); screens(info.displays); around(true); $('meta').textContent = info.platform === 'darwin' ? 'Cmd' : 'Win'; cover('ממתין לתמונה…'); timers.push(setTimeout(() => { if (alive() && !$('cover').hidden) stop('lost'); }, WIDE ? 40000 : 14000)); watchLine(peer, alive); }
+    else if (m.t === 'ok' && !live && c) { if (m.proof !== proof('host')) return stop('fake'); live = true; tries = 0; info = m.info || {}; files.fast = !!info.extra?.includes('fast'); if (m.pair) { keep(m.pair); $('joinPass').value = ''; $('joinNum').value = ''; } else keep(used); screens(info.displays); around(true); $('meta').textContent = info.platform === 'darwin' ? 'Cmd' : 'Win'; cover('ממתין לתמונה…'); timers.push(setTimeout(() => { if (alive() && !$('cover').hidden) stop('lost'); }, WIDE ? 40000 : 14000)); watchLine(peer, alive); }
     else if (!live) return; else if (m.t === 'lane' || m.t === 'lanes') roads?.heard(m).catch(() => {});
     else if (m.t === 'offer') { await peer.setRemoteDescription({ type: 'offer', sdp: m.sdp }); await peer.setLocalDescription(); if (alive()) ctl({ t: 'answer', sdp: tune(peer.localDescription.sdp) }); }
     else if (m.t === 'displays') screens(m.list); else if (m.t === 'perms') { info.perms = m.perms || {}; powersShow(); } else if (m.t === 'guarded') toast(m.on && $('cover').hidden ? DARK[m.why] || DARK.guest : '', 3600000); else if (m.t === 'display' && blind) { blind = false; if (video.videoWidth) $('cover').hidden = true; } else if (m.t === 'power') $('powSay').textContent = m.ok ? m.kind === 'cancel' ? 'בוטל' : 'המחשב קיבל את הבקשה. יש למי שיושב שם 15 שניות לבטל' : 'לא מותר מהטלפון הזה'; else if (m.t === 'say' && typeof m.text === 'string') toast(m.text.slice(0, 300), 9000); else if (m.t === 'display') shown = m.id; else if (m.t === 'nocapture') { blind = true; cover(darkSay(m)); $('back').hidden = !WIDE; } else if (m.t === 'end') stop('off');
@@ -102,40 +112,67 @@ new ResizeObserver(layout).observe(stage); video.addEventListener('resize', layo
 const clamp = v => Math.min(1, Math.max(0, v)), direct = () => $('bTouch').getAttribute('aria-pressed') === 'true'; let seq = 0, due = false;
 function moved() { layout(); if (due) return; due = true; requestAnimationFrame(() => { due = false; if (ch.mouse?.readyState === 'open') ch.mouse.send(JSON.stringify({ n: ++seq, ...cur })); }); }
 const press = (b, d) => ctl({ t: 'b', b, d, ...cur }), click = b => { press(b, true); press(b, false); };
-function hold(v) { if (held === v) return; held = v; $('dot').classList.toggle('held', v); press(0, v); if (v) navigator.vibrate?.(15); }
+function hold(v) { if (held === v) return; held = v; $('dot').classList.toggle('held', v); press(0, v); if (v) buzz(15); }
 const fingers = new Map(); let g = null, held = false;
 const point = e => { const r = stage.getBoundingClientRect(); return { x: clamp((e.clientX - r.left - fit.x) / fit.w), y: clamp((e.clientY - r.top - fit.y) / fit.h) }; };
 const two = () => { const [a, b] = [...fingers.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
-stage.addEventListener('pointerdown', e => {
-  if (!live) return; e.preventDefault(); try { stage.setPointerCapture(e.pointerId); } catch {} fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (fingers.size === 1) { g = { t: performance.now(), go: 0, n: 1 }; if (direct()) { cur = point(e); moved(); } g.timer = setTimeout(() => { if (g && g.n === 1 && !g.moving) hold(true); }, 420); }
+const pad = $('pad'), touchy = e => e.currentTarget === stage && direct(), surfaces = [stage, pad];
+const down = e => {
+  if (!live) return; e.preventDefault(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch {} fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (fingers.size === 1) { g = { t: performance.now(), go: 0, n: 1 }; if (touchy(e)) { cur = point(e); moved(); } g.timer = setTimeout(() => { if (g && g.n === 1 && !g.moving) hold(true); }, 420); }
   else if (fingers.size === 2) { clearTimeout(g?.timer); if (held) hold(false); g = { ...g, t: g.t, n: 2, moving: false, start: two(), last: two(), z: zoom }; }
-});
-stage.addEventListener('pointermove', e => {
+};
+const drag = e => {
   const f = fingers.get(e.pointerId); if (!f || !g) return; const dx = e.clientX - f.x, dy = e.clientY - f.y; f.x = e.clientX; f.y = e.clientY;
   if (g.n === 1) {
     g.go += Math.hypot(dx, dy); if (!g.moving && g.go > 7) { g.moving = true; clearTimeout(g.timer); } if (!g.moving && !held) return;
-    if (direct()) cur = point(e); else { const sp = Math.min(2.6, 1 + Math.hypot(dx, dy) / 14); cur = { x: clamp(cur.x + dx * sp / fit.w), y: clamp(cur.y + dy * sp / fit.h) }; } moved();
+    if (touchy(e)) cur = point(e); else { const sp = Math.min(2.6, 1 + Math.hypot(dx, dy) / 14) * LOOK.speed; cur = { x: clamp(cur.x + dx * sp / fit.w), y: clamp(cur.y + dy * sp / fit.h) }; } moved();
   } else if (fingers.size === 2) {
     const n = two(); if (!g.mode && Math.abs(n.d - g.start.d) > 28) g.mode = 'zoom'; else if (!g.mode && Math.hypot(n.x - g.start.x, n.y - g.start.y) > 10) g.mode = 'scroll';
-    if (g.mode) g.moving = true; if (g.mode === 'zoom') { zoom = Math.min(6, Math.max(1, g.z * n.d / g.start.d)); layout(); } if (g.mode === 'scroll') ctl({ t: 'w', dx: (g.last.x - n.x) * 2, dy: (g.last.y - n.y) * 2, ...cur }); g.last = n;
+    if (g.mode) g.moving = true; if (g.mode === 'zoom') { zoom = Math.min(6, Math.max(1, g.z * n.d / g.start.d)); layout(); } if (g.mode === 'scroll') roll((g.last.x - n.x) * 2, (g.last.y - n.y) * 2); g.last = n;
   }
-});
+};
+const roll = (dx, dy) => { const k = LOOK.wheel * (LOOK.flip ? -1 : 1); ctl({ t: 'w', dx: dx * k, dy: dy * k, ...cur }); };
 function lift(e) {
   if (!fingers.delete(e.pointerId) || !g) return; if (fingers.size) return; clearTimeout(g.timer); const quick = performance.now() - g.t < 380;
   if (held) hold(false); else if (!g.moving && quick && e.type === 'pointerup') click(g.n === 2 ? 2 : 0); g = null;
 }
-stage.addEventListener('pointerup', lift); stage.addEventListener('pointercancel', lift); document.addEventListener('gesturestart', e => e.preventDefault()); document.addEventListener('contextmenu', e => e.preventDefault());
+for (const x of surfaces) { x.addEventListener('pointerdown', down); x.addEventListener('pointermove', drag); x.addEventListener('pointerup', lift); x.addEventListener('pointercancel', lift); } document.addEventListener('gesturestart', e => e.preventDefault()); document.addEventListener('contextmenu', e => e.preventDefault());
+
+/* ---------- how it looks and feels on this phone ---------- */
+const LOOK0 = { key: 1, text: 1, cur: 1, pad: 1, speed: 1, wheel: 1, legend: 'both', lap: 'both', flip: false, buzz: true, nav: ['bKeys', 'bLap', 'bMouse', 'bShort', 'bFile'] }; let LOOK = { ...LOOK0 };
+try { const l = JSON.parse(localStorage.getItem('lineo-look') || '{}'); for (const k in LOOK0) if (typeof l[k] === typeof LOOK0[k] && (typeof l[k] !== 'number' || l[k] >= .3 && l[k] <= 3)) LOOK[k] = l[k]; if (!Array.isArray(LOOK.nav)) LOOK.nav = LOOK0.nav; } catch {}
+const native = m => { try { window.webkit?.messageHandlers?.lineo?.postMessage(m); } catch {} }; // the iPhone app around this page, when there is one
+function buzz(n) { if (!LOOK.buzz) return; if (navigator.vibrate) navigator.vibrate(n); else native({ t: 'buzz', strong: n > 10 }); }
+function dress() {
+  const r = document.documentElement; for (const k of ['key', 'text', 'cur', 'pad']) r.style.setProperty('--' + k, LOOK[k]); r.dataset.legend = LOOK.legend; r.dataset.lap = LOOK.lap; for (const b of LOOK0.nav) $(b).hidden = !LOOK.nav.includes(b);
+  document.querySelectorAll('[data-look]').forEach(e => { e.type === 'checkbox' ? e.checked = LOOK[e.dataset.look] : e.value = LOOK[e.dataset.look]; }); $('lookLang').value = langNow() === 'en' ? 'en' : 'he'; document.querySelectorAll('#lookNav button').forEach(b => b.setAttribute('aria-pressed', LOOK.nav.includes(b.dataset.for)));
+}
+const saveLook = () => { try { localStorage.setItem('lineo-look', JSON.stringify(LOOK)); } catch {} dress(); };
+document.querySelectorAll('[data-look]').forEach(e => { e.oninput = () => { LOOK[e.dataset.look] = e.type === 'checkbox' ? e.checked : e.type === 'range' ? Number(e.value) : e.value; saveLook(); }; });
+$('lookNav').append(...LOOK0.nav.map(id => { const b = document.createElement('button'); b.type = 'button'; b.dataset.for = id; b.textContent = $(id).textContent; b.onclick = () => { const on = LOOK.nav.includes(id); LOOK.nav = LOOK0.nav.filter(x => x === id ? !on : LOOK.nav.includes(x)); if (on && isOn(id)) $(id).click(); saveLook(); }; return b; }));
+$('lookReset').onclick = () => { LOOK = { ...LOOK0 }; saveLook(); }; $('lookOk').onclick = () => { $('look').hidden = true; layout(); }; $('look').onclick = e => { if (e.target === $('look')) $('lookOk').click(); }; $('bLook').onclick = $('lookHome').onclick = () => { more(false); dress(); $('look').hidden = false; };
+$('lookLang').onchange = () => { if ((langNow() === 'en' ? 'en' : 'he') !== $('lookLang').value) $('lang').click(); };
+
+/* ---------- a whole computer keyboard ---------- */
+const HE = { KeyQ: '/', KeyW: '׳', KeyE: 'ק', KeyR: 'ר', KeyT: 'א', KeyY: 'ט', KeyU: 'ו', KeyI: 'ן', KeyO: 'ם', KeyP: 'פ', KeyA: 'ש', KeyS: 'ד', KeyD: 'ג', KeyF: 'כ', KeyG: 'ע', KeyH: 'י', KeyJ: 'ח', KeyK: 'ל', KeyL: 'ך', Semicolon: 'ף', Quote: ',', KeyZ: 'ז', KeyX: 'ס', KeyC: 'ב', KeyV: 'ה', KeyB: 'נ', KeyN: 'מ', KeyM: 'צ', Comma: 'ת', Period: 'ץ', Slash: '.' }, SIGN = { Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/' };
+{ const letters = s => [...s].map(c => ['Key' + c, c]), digits = [...'1234567890'].map(c => ['Digit' + c, c]), sign = (...l) => l.map(c => [c, SIGN[c]]), rows = [
+  [['Escape', 'Esc'], ...Array.from({ length: 12 }, (_, i) => ['F' + (i + 1), 'F' + (i + 1)]), ['Insert', 'Ins'], ['Home', 'Home'], ['End', 'End'], ['PageUp', 'PgUp'], ['PageDown', 'PgDn'], ['PrintScreen', 'PrtSc'], ['Delete', 'Del']],
+  [...sign('Backquote'), ...digits, ...sign('Minus', 'Equal'), ['Backspace', '⌫', 1.6]], [['Tab', 'Tab', 1.4], ...letters('QWERTYUIOP'), ...sign('BracketLeft', 'BracketRight', 'Backslash')], [['CapsLock', 'Caps', 1.6], ...letters('ASDFGHJKL'), ...sign('Semicolon', 'Quote'), ['Enter', '⏎', 1.8]],
+  [['Shift', '⇧', 2], ...letters('ZXCVBNM'), ...sign('Comma', 'Period', 'Slash'), ['ArrowUp', '↑'], ['Lang', 'א A', 1.4]], [['Control', 'Ctrl', 1.4], ['Meta', 'Win', 1.3], ['Alt', 'Alt', 1.3], ['Space', ' ', 5], ['ArrowLeft', '←'], ['ArrowDown', '↓'], ['ArrowRight', '→']]];
+  $('pc').append(...rows.map((r, n) => { const d = document.createElement('div'); d.className = n ? 'row' : 'row fn'; d.append(...r.map(([c, t, w]) => { const b = document.createElement('button'), a = document.createElement('span'); a.textContent = t; b.append(a); if (w) b.style.flexGrow = w; if (HE[c]) { const h = document.createElement('small'); h.textContent = HE[c]; b.append(h); b.className = 'let'; } if (['Shift', 'Control', 'Alt', 'Meta'].includes(c)) { b.dataset.m = c; b.setAttribute('aria-pressed', false); } else if (c === 'Lang') { b.id = 'pcLang'; b.setAttribute('aria-label', 'שפה'); } else { b.dataset.k = c; if (/^(Arrow|Backspace|Delete|Space|Key|Digit|Page)/.test(c)) b.dataset.rep = 1; } if (c === 'Space') b.setAttribute('aria-label', 'רווח'); return b; })); return d; })); }
+function lapShow() { const p = info.platform, mac = p === 'darwin'; $('pc').querySelector('[data-m=Meta] span').textContent = mac ? 'Cmd' : 'Win'; $('pc').querySelector('[data-m=Alt] span').textContent = mac ? 'Opt' : 'Alt'; }
+{ const b = $('pcLang'); b.addEventListener('pointerdown', e => e.preventDefault()); b.onclick = () => { const c = info.platform === 'darwin' ? ['ControlLeft', 'Space'] : ['AltLeft', 'ShiftLeft']; for (const x of c) key(x, true); for (const x of [...c].reverse()) key(x, false); buzz(8); }; }
 
 /* ---------- keys ---------- */
 const mods = new Set(), side = m => m + 'Left', key = (c, d) => ctl({ t: 'k', c, d });
 function tapKey(c, extra = []) { const m = [...new Set([...mods, ...extra])]; m.forEach(x => key(side(x), true)); key(c, true); key(c, false); m.reverse().forEach(x => key(side(x), false)); if (mods.size) { mods.clear(); showMods(); } }
 const showMods = () => document.querySelectorAll('[data-m]').forEach(b => b.setAttribute('aria-pressed', mods.has(b.dataset.m)));
 const quiet = b => b.addEventListener('pointerdown', e => e.preventDefault()); // keeps the phone's keyboard open
-document.querySelectorAll('[data-m]').forEach(b => { quiet(b); b.onclick = () => { const m = b.dataset.m; mods.has(m) ? mods.delete(m) : mods.add(m); showMods(); }; });
+document.querySelectorAll('[data-m]').forEach(b => { quiet(b); b.onclick = () => { const m = b.dataset.m; const off = mods.has(m); off ? mods.delete(m) : mods.add(m); showMods(); if (off && m === 'Meta' && b.closest('#pc')) { key('MetaLeft', true); key('MetaLeft', false); } buzz(8); }; });
 document.querySelectorAll('[data-k]').forEach(b => {
   const d = b.dataset, cmd = () => [...(d.cmd ? [info.platform === 'darwin' ? 'Meta' : 'Control'] : []), ...(d.shift ? ['Shift'] : [])], go = () => tapKey(d.k, cmd()); let t; quiet(b);
-  b.addEventListener('pointerdown', () => { go(); navigator.vibrate?.(8); if (d.rep) t = setTimeout(function r() { go(); t = setTimeout(r, 70); }, 380); }); for (const n of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(n, () => clearTimeout(t));
+  b.addEventListener('pointerdown', () => { go(); buzz(8); if (d.rep) t = setTimeout(function r() { go(); t = setTimeout(r, 70); }, 380); }); for (const n of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(n, () => clearTimeout(t));
   b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
 });
 // Whatever the phone's keyboard does (Hebrew, autocorrect, dictation), send the difference
@@ -149,9 +186,9 @@ typed.addEventListener('input', () => {
 });
 const pressed = (id, v) => { $(id).setAttribute('aria-pressed', v); return v; }, isOn = id => $(id).getAttribute('aria-pressed') === 'true';
 $('bKeys').onclick = () => { const v = pressed('bKeys', !isOn('bKeys')); $('keys').hidden = !v; if (v) { for (const [b, d] of Object.entries(DECKS)) { pressed(b, false); $(d).hidden = true; } more(false); reset(); typed.focus({ preventScroll: true }); } else typed.blur(); };
-typed.addEventListener('blur', () => { mods.clear(); showMods(); setTimeout(() => { if (document.activeElement !== typed) { pressed('bKeys', false); $('keys').hidden = true; } }, 150); });
-const DECKS = { bEdit: 'edit', bMouse: 'mouse', bShort: 'short' }; function deck(id) { for (const [b, d] of Object.entries(DECKS)) { const v = b === id && !isOn(b); pressed(b, v); $(d).hidden = !v; } if (id) { typed.blur(); pressed('bKeys', false); $('keys').hidden = true; } more(false); }
-for (const b of Object.keys(DECKS)) $(b).onclick = () => { if (b === 'bShort') shorts(); deck(b); };
+typed.addEventListener('blur', () => { if (!isOn('bLap')) { mods.clear(); showMods(); } setTimeout(() => { if (document.activeElement !== typed) { pressed('bKeys', false); $('keys').hidden = true; } }, 150); });
+const DECKS = { bLap: 'lap', bEdit: 'edit', bMouse: 'mouse', bShort: 'short' }; function deck(id) { for (const [b, d] of Object.entries(DECKS)) { const v = b === id && !isOn(b); pressed(b, v); $(d).hidden = !v; } if (id) { typed.blur(); pressed('bKeys', false); $('keys').hidden = true; } more(false); }
+for (const b of Object.keys(DECKS)) $(b).onclick = () => { if (b === 'bShort') shorts(); if (b === 'bLap') lapShow(); deck(b); if (!isOn('bLap')) { mods.clear(); showMods(); } };
 function more(v) { $('sheet').hidden = !v; $('bMore').setAttribute('aria-expanded', v); if (v) powersShow(); else $('powSay').textContent = ''; } $('bMore').onclick = () => more($('sheet').hidden); $('sheet').onclick = e => { if (e.target === $('sheet')) more(false); };
 $('bTouch').onclick = () => { pressed('bTouch', !direct()); more(false); };
 $('bSound').onclick = () => { video.muted = isOn('bSound'); pressed('bSound', !video.muted); $('bSound').firstChild.replaceWith(icon(video.muted ? 'mute' : 'sound')); video.play().catch(() => {}); };
@@ -164,24 +201,24 @@ document.addEventListener('visibilitychange', comeBack); addEventListener('onlin
 // Another computer's link, opened while this page is already open, changes only the end of the address
 addEventListener('hashchange', () => { if (!WIDE || !/^#[0-9a-f-]{36}\.[0-9a-f]{64}$/.test(location.hash)) return; ctl({ t: 'leave' }); if (!ended) stop('off'); tries = 0; info = {}; load(); connect(); });
 const langShow = () => { $('lang').textContent = langNow() === 'en' ? 'עברית' : 'English'; }; langShow();
-$('lang').onclick = () => { const l = langNow() === 'en' ? 'he' : 'en'; try { localStorage.setItem('lineo-lang', l); } catch {} setLang(l); langShow(); };
+$('lang').onclick = () => { const l = langNow() === 'en' ? 'he' : 'en'; try { localStorage.setItem('lineo-lang', l); } catch {} setLang(l); langShow(); dress(); document.querySelectorAll('#lookNav button').forEach(b => { b.textContent = $(b.dataset.for).textContent; }); };
 
 /* ---------- around the picture ---------- */
 let lock = null; async function awake() { try { if (live && !lock) { lock = await navigator.wakeLock?.request('screen'); lock?.addEventListener('release', () => { lock = null; }); } } catch {} }
-function around(v) { $('pill').hidden = $('goBack').hidden = !v; $('pName').textContent = info.name || ''; $('pMs').textContent = ''; if (v) { awake(); clearInterval(around.t); around.t = setInterval(snap, 20000); } else { clearInterval(around.t); lock?.release().catch(() => {}); lock = null; more(false); deck(); toast(''); } }
+function around(v) { $('pill').hidden = $('goBack').hidden = !v; $('pName').textContent = info.name || ''; $('pMs').textContent = ''; native({ t: 'awake', on: v }); if (v) { awake(); clearInterval(around.t); around.t = setInterval(snap, 20000); } else { clearInterval(around.t); lock?.release().catch(() => {}); lock = null; more(false); deck(); toast(''); } }
 function showMs(ms) { $('pMs').textContent = `${Math.round(ms)} ms`; $('pMs').className = $('pDot').className = ms < 90 ? 'good' : ms < 250 ? 'fair' : 'poor'; return true; }
 function toast(t, ms = 3000) { clearTimeout(toast.t); $('sent').hidden = !t; $('sent').textContent = t; if (t) toast.t = setTimeout(() => { $('sent').hidden = true; }, ms); }
 // The last picture of every computer stays on this phone only
 const shot = id => { try { return localStorage.getItem('lineo-pic-' + id); } catch { return null; } }; function snap() { if (!WIDE || !video.videoWidth || !pair) return; try { const c = document.createElement('canvas'); c.width = 320; c.height = Math.round(320 * video.videoHeight / video.videoWidth); c.getContext('2d').drawImage(video, 0, 0, c.width, c.height); localStorage.setItem('lineo-pic-' + pair.id, c.toDataURL('image/jpeg', .6)); } catch {} }
 // Mouse buttons under the thumb, for exact work
-const tapBtn = (id, b) => { const e = $(id); quiet(e); e.onpointerdown = ev => { ev.preventDefault(); try { e.setPointerCapture(ev.pointerId); } catch {} press(b, true); navigator.vibrate?.(8); }; e.onpointerup = e.onpointercancel = () => press(b, false); }; tapBtn('mL', 0); tapBtn('mR', 2);
+const tapBtn = (id, b) => { const e = $(id); quiet(e); e.onpointerdown = ev => { ev.preventDefault(); try { e.setPointerCapture(ev.pointerId); } catch {} press(b, true); buzz(8); }; e.onpointerup = e.onpointercancel = () => press(b, false); }; tapBtn('mL', 0); tapBtn('mR', 2); tapBtn('pL', 0); tapBtn('pR', 2);
 $('mHold').onclick = () => { const v = pressed('mHold', !isOn('mHold')); hold(v); }; $('mTwice').onclick = () => { click(0); setTimeout(() => click(0), 70); };
-{ let y = null; const w = $('wheel'); w.onpointerdown = e => { y = e.clientY; w.setPointerCapture(e.pointerId); }; w.onpointermove = e => { if (y === null) return; const d = y - e.clientY; if (Math.abs(d) < 3) return; y = e.clientY; ctl({ t: 'w', dx: 0, dy: d * 4, ...cur }); }; w.onpointerup = w.onpointercancel = () => { y = null; }; }
-function shorts() { $('short').replaceChildren(...(COMBOS[info.platform] || COMBOS.win32).map(([t, ...k]) => { const b = document.createElement('button'); const n = document.createElement('span'), w = document.createElement('small'); n.textContent = t; w.dir = 'ltr'; w.textContent = k.map(c => CAP(info.platform)[c]?.() || c.replace(/Left$|^Key|^Digit/g, '')).join(' '); b.append(n, w); b.onclick = () => { for (const c of k) key(c, true); for (const c of [...k].reverse()) key(c, false); navigator.vibrate?.(8); }; return b; })); }
+{ let y = null; const w = $('wheel'); w.onpointerdown = e => { y = e.clientY; w.setPointerCapture(e.pointerId); }; w.onpointermove = e => { if (y === null) return; const d = y - e.clientY; if (Math.abs(d) < 3) return; y = e.clientY; roll(0, d * 4); }; w.onpointerup = w.onpointercancel = () => { y = null; }; }
+function shorts() { $('short').replaceChildren(...(COMBOS[info.platform] || COMBOS.win32).map(([t, ...k]) => { const b = document.createElement('button'); const n = document.createElement('span'), w = document.createElement('small'); n.textContent = t; w.dir = 'ltr'; w.textContent = k.map(c => CAP(info.platform)[c]?.() || c.replace(/Left$|^Key|^Digit/g, '')).join(' '); b.append(n, w); b.onclick = () => { for (const c of k) key(c, true); for (const c of [...k].reverse()) key(c, false); buzz(8); }; return b; })); }
 $('qual').onchange = () => { ctl({ t: 'settings', quality: $('qual').value || STEPS[line?.level || 0], codec: 'auto' }); more(false); };
 $('sayForm').onsubmit = e => { e.preventDefault(); const t = $('sayText').value.trim(); if (!t) return; ctl({ t: 'say', text: t }); $('sayText').value = ''; more(false); toast('ההודעה נשלחה'); };
 function powersShow() { const ok = !!info.perms?.power; $('powers').hidden = !ok; if (!ok) $('powSay').textContent = 'לכיבוי והפעלה מחדש: במחשב, הגדרות, כשמתחברים אליי, הרשאות של הטלפון הזה'; else if (/הרשאות|Permissions/.test($('powSay').textContent)) $('powSay').textContent = ''; }
 document.querySelectorAll('[data-p]').forEach(b => { const name = b.textContent; b.onclick = () => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'בטוח?'; setTimeout(() => { delete b.dataset.sure; b.textContent = name; }, 3000); return; } delete b.dataset.sure; b.textContent = name; ctl({ t: 'power', kind: b.dataset.p }); }; });
-function installSay() { if (!WIDE || !mine.length || matchMedia('(display-mode: standalone)').matches || navigator.standalone) return false; const ios = /iPhone|iPad/.test(navigator.userAgent); $('install').textContent = ios ? 'כדי שזה ייפתח כמו אפליקציה: כפתור השיתוף, ואז "הוספה למסך הבית"' : /Android/.test(navigator.userAgent) ? 'כדי שזה ייפתח כמו אפליקציה: תפריט הדפדפן, ואז "הוספה למסך הבית"' : ''; return !!$('install').textContent; }
+function installSay() { if (window.webkit?.messageHandlers?.lineo || !WIDE || !mine.length || matchMedia('(display-mode: standalone)').matches || navigator.standalone) return false; const ios = /iPhone|iPad/.test(navigator.userAgent); $('install').textContent = ios ? 'כדי שזה ייפתח כמו אפליקציה: כפתור השיתוף, ואז "הוספה למסך הבית"' : /Android/.test(navigator.userAgent) ? 'כדי שזה ייפתח כמו אפליקציה: תפריט הדפדפן, ואז "הוספה למסך הבית"' : ''; return !!$('install').textContent; }
 if (WIDE && /Android/.test(navigator.userAgent)) { const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'app.webmanifest'; document.head.append(l); } // an iPhone keeps the full address instead, with the list of computers in it
-load(); if (pair) connect(); else if (WIDE) home(); else cover('במחשב: שליטה מהטלפון, ולסרוק את הקוד עם המצלמה');
+dress(); load(); if (pair) connect(); else if (WIDE) home(); else cover('במחשב: שליטה מהטלפון, ולסרוק את הקוד עם המצלמה');
