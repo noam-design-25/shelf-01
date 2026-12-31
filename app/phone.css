@@ -78,3 +78,5 @@ nav [aria-pressed=true],nav [aria-expanded=true] { color:#fff; background:none; 
 #cover { scrollbar-width:none; } #cover::-webkit-scrollbar { display:none; }
 input,textarea { -webkit-user-select:text; user-select:text; } /* Safari does not type into a field that cannot be selected */
 #look .card,#sheet .card { scrollbar-width:none; } #look .card::-webkit-scrollbar,#sheet .card::-webkit-scrollbar { display:none; }
+
+#where { display:flex; align-items:center; gap:18px; padding:14px 18px; border-radius:18px; background:linear-gradient(#ffffff1a,#ffffff0a); box-shadow:inset 0 0 0 1px #ffffff2b; } #where i { color:#9ad8ff; } #where .icon { width:44px; height:44px; stroke-width:1.3; } #where dl { margin:0; flex:1; display:grid; gap:4px; } #where dl div { display:flex; justify-content:space-between; gap:12px; } #where dt { color:var(--soft); font-size:15px; } #where dd { margin:0; font-weight:500; letter-spacing:.03em; } #joinNum { font-size:24px !important; font-weight:500; } #joinPass { font-size:21px !important; } #joinAbc { background:none !important; box-shadow:none !important; color:var(--soft); font-size:15px; justify-self:center; min-height:36px; }
