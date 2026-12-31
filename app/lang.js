@@ -881,7 +881,14 @@ const WORDS = [
   ["דוגמה", "Example"],
   ["(תצוגה חיה)", "(live view)"],
   ["{} (תצוגה חיה)", "{} (live view)"],
-  ["לא", "No"]
+  ["לא", "No"],
+  ["עדכון מלא", "Full update"],
+  ["יש מנוע חדש, עם תיקוני אבטחה של הדפדפן שבתוך Lineo. הוא מחליף את כל התוכנה, וההגדרות נשארות.", "There is a new engine, with security fixes for the browser inside Lineo. It replaces the whole program, and your settings stay."],
+  ["התקנה מלאה", "Full installation"],
+  ["מוריד… {}%", "Downloading… {}%"],
+  ["דף ההורדה נפתח. מתקינים משם מעל הקיים", "The download page is open. Install from there over the existing one"],
+  ["מתקין. Lineo ייסגר וייפתח לבד", "Installing. Lineo will close and open by itself"],
+  ["ההתקנה לא הושלמה. אפשר לנסות שוב", "The installation did not finish. You can try again"]
 ];
 const HEB = /[\u0590-\u05ff]/, exact = new Map(), forms = [], quote = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 for (const [h, e] of WORDS) { if (h.includes('{') || h.includes('Lineo')) forms.push([new RegExp('^' + h.split(/(\{\}|\{L\}|Lineo)/).map(p => p === '{}' ? '([^]+?)' : p === '{L}' || p === 'Lineo' ? '([^\\n]{1,40}?)' : quote(p)).join('') + '$'), (h.match(/\{\}|\{L\}|Lineo/g) || []), e, h.replace(/\{L?\}/g, '').length]); if (!h.includes('{')) exact.set(h, e); }
@@ -893,16 +900,18 @@ function find(s) {
   for (const cut of [', ', '. ', ' ']) { const p = s.split(cut); if (p.length > 1 && (cut !== ' ' || p.length === 2)) { const t = p.map(find); if (t.every(v => v !== null)) return t.join(cut); } }
   return null;
 }
-function T(s) { if (lang !== 'en' || typeof s !== 'string' || !HEB.test(s)) return s; const m = /^(\s*)([^]*?)(\s*)$/.exec(s); return m[1] + (find(m[2]) ?? m[2]) + m[3]; }
-if (typeof module !== 'undefined' && module.exports) { module.exports = { T, set: l => { lang = l === 'en' ? 'en' : 'he'; }, get: () => lang, WORDS }; return; }
+// The product name is written Lineo in the code; if it was renamed, the new name is what reaches the screen
+let NAME = 'Lineo'; const named = s => NAME === 'Lineo' || typeof s !== 'string' ? s : s.replaceAll('Lineo', NAME), odd = s => HEB.test(s) || NAME !== 'Lineo' && s.includes('Lineo');
+const T = s => named(say(s)); function say(s) { if (lang !== 'en' || typeof s !== 'string' || !HEB.test(s)) return s; const m = /^(\s*)([^]*?)(\s*)$/.exec(s); return m[1] + (find(m[2]) ?? m[2]) + m[3]; }
+if (typeof module !== 'undefined' && module.exports) { module.exports = { name: n => { NAME = n || 'Lineo'; }, T, set: l => { lang = l === 'en' ? 'en' : 'he'; }, get: () => lang, WORDS }; return; }
 
 const texts = new WeakMap(), ATTR = ['title', 'aria-label', 'placeholder', 'alt'], skip = n => (n.nodeType === 1 ? n : n.parentElement)?.closest('script,style,[data-raw]');
-function text(n) { const was = texts.get(n); if (was && n.data === was.out && was.lang === lang) return; const src = was && n.data === was.out ? was.src : n.data; if (!was && !HEB.test(src)) return; const out = T(src); texts.set(n, { src, out, lang }); if (n.data !== out) n.data = out; }
-function attrs(e) { let was = texts.get(e); for (const a of ATTR) { const now = e.getAttribute(a); if (now === null) continue; const w = was?.[a]; if (w && now === w.out && w.lang === lang) continue; const src = w && now === w.out ? w.src : now; if (!w && !HEB.test(src)) continue; const out = T(src); if (!was) texts.set(e, was = {}); was[a] = { src, out, lang }; if (now !== out) e.setAttribute(a, out); } }
+function text(n) { const was = texts.get(n); if (was && n.data === was.out && was.lang === lang) return; const src = was && n.data === was.out ? was.src : n.data; if (!was && !odd(src)) return; const out = T(src); texts.set(n, { src, out, lang }); if (n.data !== out) n.data = out; }
+function attrs(e) { let was = texts.get(e); for (const a of ATTR) { const now = e.getAttribute(a); if (now === null) continue; const w = was?.[a]; if (w && now === w.out && w.lang === lang) continue; const src = w && now === w.out ? w.src : now; if (!w && !odd(src)) continue; const out = T(src); if (!was) texts.set(e, was = {}); was[a] = { src, out, lang }; if (now !== out) e.setAttribute(a, out); } }
 function walk(root) { if (skip(root)) return; if (root.nodeType === 3) return text(root); if (root.nodeType !== 1) return; attrs(root); const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT); for (let n; (n = w.nextNode());) { if (skip(n)) continue; if (n.nodeType === 3) text(n); else attrs(n); } }
 function setLang(l) { lang = l === 'en' ? 'en' : 'he'; const h = document.documentElement; h.lang = lang; h.dir = lang === 'en' ? 'ltr' : 'rtl'; if (document.body) walk(document.body); }
 new MutationObserver(l => { for (const m of l) if (m.type === 'childList') m.addedNodes.forEach(walk); else if (!skip(m.target)) m.type === 'attributes' ? attrs(m.target) : text(m.target); }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTR });
 Object.assign(window, { T, setLang, langNow: () => lang, locale: () => lang === 'en' ? 'en-GB' : 'he-IL', sourceText: n => { const w = texts.get(n); return w && n.data === w.out ? w.src : n.data; } });
-if (window.karov) { setLang(karov.lang); karov.on('lang', setLang); }
+if (window.karov) { NAME = karov.product || 'Lineo'; if (NAME !== 'Lineo') document.title = named(document.title); setLang(karov.lang); karov.on('lang', setLang); }
 else { let l = ''; try { l = localStorage.getItem('lineo-lang') || ''; } catch {} setLang(l || (/^(he|iw)/i.test(navigator.language) ? 'he' : 'en')); }
 })();
