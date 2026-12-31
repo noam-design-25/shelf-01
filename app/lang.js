@@ -888,7 +888,32 @@ const WORDS = [
   ["מוריד… {}%", "Downloading… {}%"],
   ["דף ההורדה נפתח. מתקינים משם מעל הקיים", "The download page is open. Install from there over the existing one"],
   ["מתקין. Lineo ייסגר וייפתח לבד", "Installing. Lineo will close and open by itself"],
-  ["ההתקנה לא הושלמה. אפשר לנסות שוב", "The installation did not finish. You can try again"]
+  ["ההתקנה לא הושלמה. אפשר לנסות שוב", "The installation did not finish. You can try again"],
+  ["מחשב אחד", "One computer"],
+  ["{} מחשבים", "{} computers"],
+  ["שליחת קבצים לכולם", "Send files to all"],
+  ["חזרה לגודל שווה", "Back to equal size"],
+  ["הגדלה", "Enlarge"],
+  ["סגירת החיבור", "Close the connection"],
+  ["מעביר מ־{}…", "Moving from {}…"],
+  ["הועתק קובץ ב־{}. לשלוח אל", "A file was copied on {}. Send to"],
+  ["הועתקו {} קבצים ב־{}. לשלוח אל", "{} files were copied on {}. Send to"],
+  ["כולם", "All"],
+  ["כמה מחשבים בחלון אחד", "Several computers in one window"],
+  ["כמה מחשבים יחד", "Several together"],
+  ["פתיחה", "Open"],
+  ["פתיחה של {} מחשבים", "Open {} computers"],
+  ["בוחרים עד ארבעה. שולטים בכל אחד מהם, ומעתיקים קבצים מאחד לשני.", "Choose up to four. Control each of them, and copy files from one to another."],
+  ["אפשר להוסיף עוד מחשב אחד", "One more computer can be added"],
+  ["אפשר להוסיף עוד {} מחשבים", "{} more computers can be added"],
+  ["כבר פתוח בחלון", "Already open in a window"],
+  ["תישלח בקשת אישור", "A request will be sent"],
+  ["עוד אין מחשבים מוכרים. מתחברים פעם אחת, והם יופיעו כאן", "No known computers yet. Connect once, and they will appear here"],
+  ["מביא את הקבצים מהמחשב השני…", "Bringing the files from the other computer…"],
+  ["ההעברה הקודמת עוד לא הסתיימה", "The previous transfer is not finished yet"],
+  ["מעביר קובץ אחד לשולחן העבודה…", "Sending one file to the desktop…"],
+  ["מעביר {} קבצים לשולחן העבודה…", "Sending {} files to the desktop…"],
+  ["הקבצים בשולחן העבודה", "The files are on the desktop"]
 ];
 const HEB = /[\u0590-\u05ff]/, exact = new Map(), forms = [], quote = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 for (const [h, e] of WORDS) { if (h.includes('{') || h.includes('Lineo')) forms.push([new RegExp('^' + h.split(/(\{\}|\{L\}|Lineo)/).map(p => p === '{}' ? '([^]+?)' : p === '{L}' || p === 'Lineo' ? '([^\\n]{1,40}?)' : quote(p)).join('') + '$'), (h.match(/\{\}|\{L\}|Lineo/g) || []), e, h.replace(/\{L?\}/g, '').length]); if (!h.includes('{')) exact.set(h, e); }
