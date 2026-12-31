@@ -44,7 +44,7 @@ class Meeting {
     const r = this.rooms.get(topic); if (!r || bytes.length < 30 || bytes.length > 200000) return;
     let j; try { j = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12), additionalData: new TextEncoder().encode(topic) }, r.key, bytes.slice(12)))); } catch { return; }
     if (this.seen.has(j.i)) return; this.seen.set(j.i, 1); if (this.seen.size > 3000) for (const k of [...this.seen.keys()].slice(0, 1000)) this.seen.delete(k); // every note arrives once per broker
-    if (j.m && typeof j.m === 'object') r.on(j.m, r.key);
+    if (j.m && typeof j.m === 'object') r.on(j.m, r.key, Number(j.at) || 0);
   }
   close() { removeEventListener('online', this.wake); for (const b of this.brokers) b.close(); }
 }
@@ -85,7 +85,7 @@ class AwayHost {
     if (!this.meet || this.urls !== a.brokers.join()) { this.meet?.close(); this.rooms.clear(); this.watch.clear(); this.urls = a.brokers.join(); this.meet = new Meeting(a.brokers, m => { this.onState(m); if (m.up) setTimeout(() => this.ping(), 300); }); }
     for (const t of this.rooms.keys()) if (!want.has(t)) { this.meet.leave(roomOf(t, 'h')); this.rooms.delete(t); }
     for (const t of this.watch.keys()) if (!look.has(t)) { this.meet.leave(roomOf(t, 'v')); this.watch.delete(t); }
-    for (const [t, k] of want) if (!this.rooms.has(t)) { this.rooms.set(t, k); await this.meet.join(roomOf(t, 'h'), k, (m, key) => this.note(t, m, key)); }
+    for (const [t, k] of want) if (!this.rooms.has(t)) { this.rooms.set(t, k); await this.meet.join(roomOf(t, 'h'), k, (m, key, at) => this.note(t, m, key, at)); }
     for (const [t, r] of look) if (!this.watch.has(t)) { this.watch.set(t, r); await this.meet.join(roomOf(t, 'v'), r.key, m => { if (m.t === 'pong') { this.onPong(r.k); this.compare(t, r, m.v); } }); }
     this.onState(this.meet); this.ping();
   }
@@ -97,13 +97,19 @@ class AwayHost {
     this.swap = link; setTimeout(() => { if (this.swap === link) { s ? s.end() : link.close(); this.swap = null; } }, 180000);
   }
   ping() { if (this.meet) for (const [t] of this.watch) { const r = this.meet.rooms.get(roomOf(t, 'v')); if (r) this.meet.send(roomOf(t, 'h'), r.key, { t: 'ping', v: this.version() }); } }
-  note(topic, m, key) {
+  // Notes pass through public servers, so somebody could record one and play it again later. An old request to connect is not answered.
+  // A computer with a wrong clock still gets in, as long as its notes are newer than the last one heard in the same room.
+  timely(topic, at) {
+    const now = Date.now(), K = 'lineo-heard'; let all = {}; try { all = JSON.parse(localStorage.getItem(K)) || {}; } catch {} const last = all[topic] || 0; if (last && Math.abs(now - at) > 600000 && at <= last) return false;
+    if (at > last) { all[topic] = at; const e = Object.entries(all); if (e.length > 80) all = Object.fromEntries(e.sort((a, b) => b[1] - a[1]).slice(0, 60)); try { localStorage.setItem(K, JSON.stringify(all)); } catch {} } return true;
+  }
+  note(topic, m, key, at) {
     const say = x => this.meet?.send(roomOf(topic, 'v'), key, x);
     if (m.t === 'ping') return say({ t: 'pong', v: this.version() });
     if (typeof m.sid !== 'string' || !/^[0-9a-f-]{36}$/.test(m.sid)) return; const have = hosts.get(m.sid) || this.ups.get(m.sid);
     if (m.t === 'join') {
       if (!have) {
-        const now = Date.now(); this.joins = this.joins.filter(t => now - t < 60000); if (this.joins.length >= 20 || hosts.size >= 8) return say({ t: 'error', sid: m.sid, code: 'rate' }); this.joins.push(now);
+        if (!this.timely(topic, at)) return; const now = Date.now(); this.joins = this.joins.filter(j => now - j.at < 60000); if (this.joins.filter(j => j.topic === topic).length >= 10 || this.joins.length >= 40 || hosts.size >= 8) return say({ t: 'error', sid: m.sid, code: 'rate' }); this.joins.push({ at: now, topic });
         const mine = [], had = new Set(); let timer; const flush = () => { timer = null; if (mine.length) say({ t: 'sig', sid: m.sid, list: mine }); };
         const link = { close() {}, send: x => { if (x.t === 'sig') { mine.push(x.data); timer ??= setTimeout(flush, 150); } else if (x.t === 'bye') say({ t: 'bye', sid: m.sid }); } }, s = m.up ? new Swap(link, m.sid, this.ice, false) : new HostSession(m.sid, link, this.ice, true); s.far = true; if (m.up) { s.had = had; s.repeat = flush; this.ups.set(m.sid, s); s.done = () => this.ups.delete(m.sid); return say({ t: 'joined', sid: m.sid, ice: this.ice }); } s.had = had; s.repeat = flush; hosts.set(m.sid, s);
       }
