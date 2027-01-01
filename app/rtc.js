@@ -57,13 +57,13 @@ async function gather(dt) {
   const out = [], roots = [...dt.items].map(i => i.webkitGetAsEntry?.()).filter(Boolean), loose = [...dt.files]; if (!roots.length) return loose;
   const walk = async (e, at) => {
     if (out.length >= 5000) return;
-    if (e.isFile) { const f = await new Promise((r, j) => e.file(r, j)).catch(() => null); if (f && !(at && /^(\.DS_Store|Thumbs\.db|desktop\.ini)$/.test(f.name))) out.push(at ? { name: at + f.name, size: f.size, slice: (a, b) => f.slice(a, b) } : f); return; }
+    if (e.isFile) { const f = await new Promise((r, j) => e.file(r, j)).catch(() => null); if (f && !(at && /^(\.DS_Store|Thumbs\.db|desktop\.ini)$/.test(f.name))) out.push(at ? { raw: f, name: at + f.name, size: f.size, slice: (a, b) => f.slice(a, b) } : f); return; }
     const rd = e.createReader(); for (;;) { const part = await new Promise((r, j) => rd.readEntries(r, j)).catch(() => []); if (!part.length) break; for (const x of part) await walk(x, `${at}${e.name}/`); }
   };
   for (const r of roots) await walk(r, ''); return out;
 }
 // A list that main prepared: read piece by piece, only when its turn comes
-const fromDisk = (list, to, call) => list.map(f => ({ name: f.name, size: f.size, to, slice: (a, b) => ({ arrayBuffer: async () => { const u = await karov.call(call + '-read', f.id, a, Math.min(b, f.size) - a); return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength); } }), close: () => karov.call(call + '-close', f.id) }));
+const fromDisk = (list, to, call) => list.map(f => ({ raw: { [call]: f.id }, name: f.name, size: f.size, to, slice: (a, b) => ({ arrayBuffer: async () => { const u = await karov.call(call + '-read', f.id, a, Math.min(b, f.size) - a); return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength); } }), close: () => karov.call(call + '-close', f.id) }));
 class Files {
   constructor(channel, { accept, progress, into }) {
     this.into = into || (() => null); this.ch = channel; this.accept = accept; this.progress = progress; this.queue = []; this.out = null; this.in = null; this.work = Promise.resolve(); this.n = 0;
@@ -135,17 +135,17 @@ Object.assign(Files.prototype, {
     for (let i = 0; i < fresh.length; i += 300) this.json({ t: 'batch', files: fresh.slice(i, i + 300).map(o => ({ n: o.n, name: o.f.name, size: o.size, to: o.f.to })) });
   },
   busy() { return !!(this.outs?.size || this.ins?.size); },
-  settle(n, state) { const o = this.outs?.get(n); if (!o) return; this.outs.delete(n); this.flying -= o.at - (o.acked || 0); this.todo = this.todo.filter(x => x !== o); o.f.close?.(); this.progress({ key: o.key, state, f: o.f }); this.push(); },
+  settle(n, state) { const o = this.outs?.get(n); if (!o) return; this.outs.delete(n); if (state === 'done') this.tries = 0; if (o.line) { if (state !== 'done' && this.line) karov.call('pipe-stop', this.line.id, n).catch(() => {}); } else this.flying -= o.at - (o.acked || 0); this.todo = this.todo.filter(x => x !== o); o.f.close?.(); this.progress({ key: o.key, state, f: o.f }); this.push(); },
   lost() { this.over = true; for (const n of [...(this.outs?.keys() || [])]) this.settle(n, 'failed'); for (const i of this.ins?.values() || []) { this.progress({ key: i.key, state: 'failed' }); if (i.id) karov.call('file-close', i.id).catch(() => {}); } this.ins?.clear(); },
   cancel() { this.json({ t: 'halt' }); this.halt(); if (this.out) { this.json({ t: 'abort' }); this.finish('failed'); } for (const q of this.queue.splice(0)) this.progress({ key: q.key, state: 'failed', f: q.f }); },
   halt() { for (const n of [...(this.outs?.keys() || [])]) this.settle(n, 'failed'); for (const i of this.ins?.values() || []) { i.dead = true; this.progress({ key: i.key, state: 'failed' }); if (i.id) karov.call('file-close', i.id).catch(() => {}); } this.ins?.clear(); },
   // The picture and the mouse come first: never more on the way than the line really delivers, plus a short queue
-  calm(lag, best = 20) { const d = this.arrived || 0, now = performance.now(), took = (now - (this.clock || now)) / 1000; if (took > .2) (this.rates ??= []).push((d - (this.mark || 0)) / took); if (this.rates?.length > 6) this.rates.shift(); this.clock = now; this.mark = d; const rate = Math.max(0, ...(this.rates || [])), fits = Math.max(256 << 10, rate * (best + 130) / 1000); this.limit = lag > 170 ? Math.min(this.limit || 24 << 20, fits) : Math.min(24 << 20, Math.max(fits * 1.5, (this.limit || 1 << 20) * 1.15)); this.push?.(); },
+  calm(lag, best = 20) { const d = this.arrived || 0, now = performance.now(), took = (now - (this.clock || now)) / 1000; if (took > .2) (this.rates ??= []).push((d - (this.mark || 0)) / took); if (this.rates?.length > 6) this.rates.shift(); this.clock = now; this.mark = d; const rate = Math.max(0, ...(this.rates || [])); this.steady(lag, rate); const fits = Math.max(256 << 10, rate * (best + 130) / 1000); this.limit = lag > 170 ? Math.min(this.limit || 24 << 20, fits) : Math.min(24 << 20, Math.max(fits * 1.5, (this.limit || 1 << 20) * 1.15)); this.push?.(); },
   async push() {
     if (this.pushing) { this.again = true; return; } this.pushing = true;
     try { do { this.again = false;
       while (this.todo?.length && this.flying < this.limit) {
-        const o = this.todo[0]; if (o.at >= o.size) { this.todo.shift(); continue; } const all = (this.lanes || []).filter(c => c.readyState === 'open'), own = all.filter(c => !c.shared), road = (own.length ? own : all).filter(c => c.bufferedAmount < (c.shared ? 128 << 10 : 1 << 20)).sort((a, b) => a.bufferedAmount - b.bufferedAmount)[0]; if (!road) break;
+        const o = this.todo[0]; if (o.at >= o.size) { this.todo.shift(); continue; } if (this.straight(o)) continue; const all = (this.lanes || []).filter(c => c.readyState === 'open'), own = all.filter(c => !c.shared), road = (own.length ? own : all).filter(c => c.bufferedAmount < (c.shared ? 128 << 10 : 1 << 20)).sort((a, b) => a.bufferedAmount - b.bufferedAmount)[0]; if (!road) break;
         if (!o.block || o.at >= o.from + o.block.byteLength) { o.from = o.at; try { o.block = await (o.ahead || o.f.slice(o.at, Math.min(o.size, o.at + (4 << 20))).arrayBuffer()); } catch (e) { console.error('read:', e?.message); this.json({ t: 'drop', n: o.n }); this.settle(o.n, 'failed'); continue; } o.ahead = null; const next = o.from + o.block.byteLength; if (next < o.size) { o.ahead = o.f.slice(next, Math.min(o.size, next + (4 << 20))).arrayBuffer(); o.ahead.catch(() => {}); } if (!this.outs.has(o.n)) continue; if (!o.block.byteLength) { this.json({ t: 'drop', n: o.n }); this.settle(o.n, 'failed'); continue; } }
         const at = o.at, len = Math.min(this.LANE, o.from + o.block.byteLength - at), p = new Uint8Array(12 + len), v = new DataView(p.buffer); v.setUint32(0, o.n); v.setFloat64(4, at); p.set(new Uint8Array(o.block, at - o.from, len), 12); if (road.readyState !== 'open') continue; road.send(p); o.at += len; this.flying += len;
       } } while (this.again); } finally { this.pushing = false; }
@@ -155,7 +155,7 @@ Object.assign(Files.prototype, {
     i.have += len; (i.parts ??= []).push([at, new Uint8Array(data, 12)]); i.held = (i.held || 0) + len; if (i.held >= 2 << 20 || i.have >= i.size) this.keep(i); this.count(i);
   },
   keep(i) { // neighbours are joined, so the disk sees few and large writes
-    const parts = i.parts.sort((a, b) => a[0] - b[0]); i.parts = []; i.held = 0; const last = i.have >= i.size;
+    const parts = (i.parts || []).sort((a, b) => a[0] - b[0]); i.parts = []; i.held = 0; const last = i.have >= i.size;
     i.work = (i.work || Promise.resolve()).then(async () => { for (let k = 0; k < parts.length && !i.dead;) { let e = k + 1, end = parts[k][0] + parts[k][1].length; while (e < parts.length && parts[e][0] === end) end += parts[e++][1].length; const all = new Uint8Array(end - parts[k][0]); for (let j = k; j < e; j++) all.set(parts[j][1], parts[j][0] - parts[k][0]); await karov.call('file-write', i.id, all, parts[k][0]); k = e; } if (last && !i.dead) await this.close(i); }).catch(e => { console.error('files:', e?.message); if (!i.dead) this.close(i, true); });
   },
   async close(i, bad) { i.dead = true; this.ins.delete(i.n); const saved = await karov.call('file-close', i.id).catch(() => null), ok = saved && !bad; this.progress({ key: i.key, state: ok ? 'done' : 'failed' }); (this.ended ??= []).push([i.n, ok ? 1 : 0]); this.count(i, true); },
@@ -163,16 +163,48 @@ Object.assign(Files.prototype, {
   quick(m) {
     if (m.t === 'batch' && Array.isArray(m.files)) { this.take(m.files.slice(0, 300)).catch(e => console.error('files:', e?.message)); return true; }
     if (m.t === 'go') { for (const [n, ok] of m.l || []) { const o = this.outs?.get(n); if (!o) continue; if (!ok) this.settle(n, 'rejected'); else { o.ok = true; if (o.size) this.todo.push(o); } } this.push(); return true; }
-    if (m.t === 'got' && this.outs) { for (const [n, have] of m.g || []) { const o = this.outs.get(n); if (!o || !(have > (o.acked || 0)) || have > o.at) continue; this.flying -= have - (o.acked || 0); this.arrived = (this.arrived || 0) + have - (o.acked || 0); o.acked = have; this.progress({ key: o.key, done: have, state: 'sending' }); } this.push(); return true; }
+    if (m.t === 'got' && this.outs) { for (const [n, have] of m.g || []) { const o = this.outs.get(n); if (!o || !(have > (o.acked || 0)) || have > (o.line ? o.size : o.at)) continue; if (!o.line) this.flying -= have - (o.acked || 0); this.arrived = (this.arrived || 0) + have - (o.acked || 0); o.acked = have; this.progress({ key: o.key, done: have, state: 'sending' }); } this.push(); return true; }
     if (m.t === 'fin' && this.outs) { for (const [n, ok] of m.e || []) this.settle(n, ok ? 'done' : 'failed'); return true; }
     if (m.t === 'drop') { const i = this.ins?.get(m.n); if (i) this.close(i, true); return true; }
-    if (m.t === 'halt') { this.halt(); return true; } return false;
+    if (m.t === 'halt') { this.halt(); return true; } return this.direct(m);
   },
   async take(files) {
     this.ins ??= new Map(); const list = files.filter(f => Number.isInteger(f?.n) && Number.isSafeInteger(f.size) && f.size >= 0 && typeof f.name === 'string'), say = [], count = list.length, total = list.reduce((a, f) => a + f.size, 0); let yes = null;
     for (const f of list) { if (this.ins.has(f.n) || this.ins.size > 6000) { say.push([f.n, 0]); continue; } yes ??= await this.accept({ ...f, count, total }); const id = yes && await karov.call('file-open', f.name, f.size, this.into(f)).catch(e => { console.error('file-open:', e.message); return null; }); if (!id) { say.push([f.n, 0]); continue; }
       const i = { n: f.n, id, size: f.size, have: 0, key: 'i' + f.n }; this.ins.set(f.n, i); this.progress({ key: i.key, name: f.name, size: f.size, done: 0, state: 'receiving' }); say.push([f.n, 1]); if (!f.size) await this.close(i); if (say.length >= 40) this.json({ t: 'go', l: say.splice(0) }); }
     if (say.length) this.json({ t: 'go', l: say });
+  },
+});
+/* The straight line: when the two computers can reach each other, big files skip the browser engine and go disk to disk (pipe.js). It is arranged over
+   the channel that is already logged in. A file may start on the roads and move over in the middle, and come back if the line is cut. */
+const LINES = new Map(); window.karov?.on?.('pipe', m => LINES.get(m.id)?.event(m));
+Object.assign(Files.prototype, {
+  reach() { if (!this.piping || this.line || this.reaching || this.tries > 2 || !window.karov?.give) return; this.reaching = true; this.tries = (this.tries || 0) + 1; setTimeout(() => { this.reaching = false; }, 8000); if (!this.caller) return this.json({ t: 'pipe', ask: 1 }); karov.call('pipe-offer').then(o => { if (!o) return; this.own(o.id); this.json({ t: 'pipe', o }); }).catch(() => {}); },
+  own(id) { if (this.gone) return karov.call('pipe-close', id).catch(() => {}); this.hang(true); this.line = { id, up: false }; LINES.set(id, this); },
+  hang(stay) { if (!stay) this.gone = true; const l = this.line; if (!l) return; this.line = null; LINES.delete(l.id); karov.call('pipe-close', l.id).catch(() => {}); },
+  steady(lag, rate) { const l = this.line; if (!l?.up) return; const was = l.rate || 0; l.rate = lag > 170 ? Math.max(4e6, Math.min(was || Infinity, rate || 20e6) * .7) : was && was * 1.3 < 6e8 ? was * 1.3 : 0; if (l.rate !== was) karov.call('pipe-rate', l.id, l.rate).catch(() => {}); },
+  straight(o) { const l = this.line, raw = o.f instanceof File ? o.f : o.f.raw; if (!l?.up || !raw || o.stay || o.size - o.at < 1 << 20) return false; this.todo.shift(); this.flying -= o.at - (o.acked || 0); o.line = { from: o.at, raw, id: l.id }; o.block = o.ahead = null; this.json({ t: 'pfile', n: o.n, from: o.at }); return true; },
+  event(m) {
+    const l = this.line; if (!l || l.id !== m.id) return;
+    if (m.t === 'up') { l.up = true; this.reaching = false; this.push?.(); }
+    else if (m.t === 'got') { const i = this.ins?.get(m.n); if (i?.line && !i.dead) this.more(i, m.have); }
+    else if (m.t === 'bad') { const i = this.ins?.get(m.n), o = this.outs?.get(m.n); if (i?.line) this.close(i, true); else if (o?.line) { this.json({ t: 'drop', n: m.n }); this.settle(m.n, 'failed'); } }
+    else if (m.t === 'down') { this.hang(true); for (const i of [...(this.ins?.values() || [])]) if (i.line) this.back(i); for (const o of this.outs?.values() || []) if (o.line) this.json({ t: 'pdown', n: o.n }); this.reaching = false; setTimeout(() => this.busy() && this.reach(), 400); }
+  },
+  more(i, have) { i.have += have - i.line.have; i.line.have = have; if (i.have >= i.size) this.keep(i); this.count(i); },
+  async back(i) { const l = i.line; i.line = null; const have = await karov.call('pipe-leave', i.id).catch(() => null); if (i.dead) return; if (have === null) return this.close(i, true); i.have += have - l.have; this.json({ t: 'pback', n: i.n, have }); if (i.have >= i.size) this.keep(i); this.count(i); },
+  direct(m) {
+    if (m.t === 'pipe') {
+      if (!this.piping) return true; if (m.ask && this.caller) { if (!this.line?.up) { this.hang(true); this.reaching = false; } this.reach(); }
+      else if (m.o && !this.caller) karov.call('pipe-join', m.o).then(b => { if (!b) return; this.own(b.id); this.json({ t: 'pipe', b }); }).catch(() => {});
+      else if (m.b && this.caller && m.b.id === this.line?.id) karov.call('pipe-back', m.b).catch(() => {}); return true;
+    }
+    const i = this.ins?.get(m.n), o = this.outs?.get(m.n);
+    if (m.t === 'pfile') { if (i && !i.line && !i.dead) { i.line = { have: 0 }; karov.call('pipe-take', this.line?.id || '', m.n, i.id, m.from).catch(() => false).then(ok => { if (ok) return this.json({ t: 'pgo', n: m.n }); i.line = null; this.json({ t: 'pback', n: m.n, have: 0 }); }); } return true; }
+    if (m.t === 'pgo') { if (o?.line) karov.give(this.line?.id || '', o.n, o.line.raw, o.size, o.line.from).catch(() => false).then(ok => { if (!ok && o.line) { o.line.no = true; this.json({ t: 'pdown', n: o.n }); } }); return true; }
+    if (m.t === 'pdown') { if (i?.line) this.back(i); return true; }
+    if (m.t === 'pback') { if (o?.line && Number.isSafeInteger(m.have) && m.have >= 0 && o.line.from + m.have <= o.size) { o.at = o.line.from + m.have; o.stay = !!o.line.no || this.line?.id === o.line.id; o.line = null; o.acked = Math.min(o.acked || 0, o.at); this.flying += o.at - o.acked; this.todo.unshift(o); this.push(); } return true; }
+    return false;
   },
 });
 /* Extra roads between the same two computers. They are arranged over the channel that is already logged in, so nobody else can join. */
@@ -188,7 +220,7 @@ class Roads {
     if (m.t === 'lanes') return this.caller && this.open(Number(m.n) || 1); if (!Number.isInteger(m.i) || m.i < 0 || m.i > 15) return; const r = this.list.get(m.i) || (this.caller ? null : this.make(m.i)); if (!r) return;
     if (m.sdp && !r.pc.remoteDescription) { await r.pc.setRemoteDescription(m.sdp); for (const c of r.wait) await r.pc.addIceCandidate(c).catch(() => {}); if (!this.caller) await r.go(); } else if (m.ice) r.pc.remoteDescription ? await r.pc.addIceCandidate(m.ice).catch(() => {}) : r.wait.push(m.ice);
   }
-  close() { for (const r of this.list.values()) r.pc.close(); this.list.clear(); }
+  close() { for (const r of this.list.values()) r.pc.close(); this.list.clear(); this.files.hang?.(); }
 }
 /* The transfer window: everything that is moving now, how fast, and how long is left */
 function fileList(root, { cancel, tell } = {}) {

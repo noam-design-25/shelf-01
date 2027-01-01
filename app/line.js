@@ -8,9 +8,10 @@ const LINE = (() => {
     const ends = make('linearGradient', { id, ...d }, stop(0, 0), stop(.1, 1), stop(.9, 1), stop(1, 0)), p = ['hill', 'halo', 'ray'].map(c => make('path', { class: c, ...(c === 'hill' ? {} : { stroke: `url(#${id})` }) })), s = make('svg', { class: 'line', 'aria-hidden': 'true' }, make('defs', {}, ends), ...p);
     host.prepend(s); return { s, size: (w, h) => { s.setAttribute('viewBox', `0 0 ${w} ${h}`); ends.setAttribute(down ? 'y2' : 'x2', down ? h : w); }, set: (hill, all) => { p[0].setAttribute('d', hill); p[1].setAttribute('d', all); p[2].setAttribute('d', all); } };
   }
-  function spring(draw) { // each number moves towards its goal; the first time, and for whoever asked for calm, it is simply there
-    let at = null, v = [], goal = null, on = 0; const step = () => { let left = 0; at = at.map((a, i) => { v[i] = (v[i] + (goal[i] - a) * .1) * .72; left += Math.abs(goal[i] - a) + Math.abs(v[i]); return a + v[i]; }); if (left > .2) on = requestAnimationFrame(step); else { at = [...goal]; on = 0; } draw(at); };
-    return (g, now) => { goal = g; if (!at || now || still()) { cancelAnimationFrame(on); on = 0; at = [...g]; v = g.map(() => 0); draw(at); } else on ||= requestAnimationFrame(step); };
+  function spring(draw) { // each number leaves softly, arrives softly and never runs past its goal, at the same pace on a 60 and on a 120 picture-a-second screen; the first time, and for whoever asked for calm, it is simply there
+    let at = null, v = [], goal = null, on = 0, then = 0; const stop = () => { on = then = 0; v = goal.map(() => 0); at = [...goal]; };
+    const step = t => { const dt = Math.min(.05, then ? (t - then) / 1000 : .016), w = 15, e = Math.exp(-w * dt); then = t; let left = 0; at = at.map((a, i) => { const d = a - goal[i], j = v[i] + w * d, n = goal[i] + (d + j * dt) * e; v[i] = (v[i] - w * j * dt) * e; left += Math.abs(n - goal[i]) + Math.abs(v[i]) * .02; return n; }); if (left > .05) on = requestAnimationFrame(step); else stop(); draw(at); };
+    return (g, now) => { goal = g; if (!at || now || still()) { cancelAnimationFrame(on); stop(); draw(at); } else on ||= requestAnimationFrame(step); };
   }
   const watch = (el, attrs, f) => { let t = 0; const soon = () => { t ||= requestAnimationFrame(() => { t = 0; f(); }); }; new MutationObserver(soon).observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: attrs }); new MutationObserver(() => f(true)).observe(document.documentElement, { attributes: true, attributeFilter: ['dir'] }); new ResizeObserver(() => f(true)).observe(el); return soon; };
   // Down the side of a column: host holds the drawing, panel is the glass, list scrolls inside it
