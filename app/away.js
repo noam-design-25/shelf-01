@@ -7,9 +7,9 @@ function mqttPacket(head, ...parts) { let n = parts.reduce((a, p) => a + p.lengt
 class Broker {
   constructor(url, topics, message, state) { Object.assign(this, { url, topics, message, state, up: false, wait: 1000 }); this.open(); }
   open() {
-    if (this.dead) return; let ws; try { ws = this.ws = new WebSocket(this.url, 'mqtt'); } catch { return; } ws.binaryType = 'arraybuffer'; let buf = new Uint8Array(0);
+    if (this.dead) return; let ws; try { const u = new URL(this.url), who = u.username ? [u.username, u.password] : null; u.username = u.password = ''; this.who = who; ws = this.ws = new WebSocket(u.href, 'mqtt'); } catch { return; } ws.binaryType = 'arraybuffer'; let buf = new Uint8Array(0);
     const slow = setTimeout(() => ws.close(), 12000);
-    ws.onopen = () => ws.send(mqttPacket(0x10, mqttStr('MQTT'), [4, 2, 0, 45], mqttStr('k' + hexOf(crypto.getRandomValues(new Uint8Array(10))))));
+    ws.onopen = () => ws.send(mqttPacket(0x10, mqttStr('MQTT'), [4, this.who ? 0xc2 : 2, 0, 45], mqttStr('k' + hexOf(crypto.getRandomValues(new Uint8Array(10)))), ...(this.who || []).map(mqttStr)));
     ws.onmessage = e => {
       const more = new Uint8Array(e.data), all = new Uint8Array(buf.length + more.length); all.set(buf); all.set(more, buf.length); buf = all;
       while (buf.length > 1) {
@@ -58,7 +58,7 @@ function connectAway({ topic, key, brokers }, { open, message, close }) {
   const api = {
     up: () => meet.up,
     send(m) {
-      if (m.t === 'join') { const go = () => { if (joined || dead) return; if (++tries > 11) return message({ t: 'error', code: 'offline' }); say({ t: 'join', sid, up: m.up }); }; go(); ask = setInterval(() => { if (!joined) go(); else if (!answered) flush(); }, 1500); }
+      if (m.t === 'join') { const go = () => { if (joined || dead) return; tries += meet.up ? 1 : .4; if (tries > 11) return message({ t: 'error', code: 'offline' }); say({ t: 'join', sid, up: m.up }); }; go(); ask = setInterval(() => { if (!joined) go(); else if (!answered) flush(); }, 1500); }
       else if (m.t === 'sig') { mine.push(m.data); sendAt ??= setTimeout(flush, 150); }
       else if (m.t === 'bye') say({ t: 'bye', sid });
     },

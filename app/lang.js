@@ -947,7 +947,12 @@ const WORDS = [
   ["הסיסמה נכונה, אבל המחשב נעול ואין מי שיאשר. מאשרים פעם אחת \"לאפשר תמיד\" כשהוא פתוח", "The password is right, but the computer is locked and nobody can approve. Approve \"Always allow\" once while it is open"],
   ["יש במחשב כבר שאלה פתוחה. לנסות שוב בעוד רגע", "The computer already has an open question. Try again in a moment"],
   ["עכשיו מאשרים במחשב: \"לאפשר תמיד\" יזכור את הטלפון", "Now approve on the computer: \"Always allow\" will remember this phone"],
-  ["ברשימות של ה־Mac התוכנה עדיין מופיעה בשם הקודם:", "In the Mac lists the app still has its earlier name:"]
+  ["ברשימות של ה־Mac התוכנה עדיין מופיעה בשם הקודם:", "In the Mac lists the app still has its earlier name:"],
+  ["להישאר זמין כשהמחשב מחובר לחשמל", "Stay reachable while plugged in"],
+  ["המחשב לא נרדם, אבל המסך כן יכול לכבות. תקף רק אם יש מחשב או טלפון שמאושר תמיד, או סיסמה קבועה.", "The computer doesn't go to sleep, but the screen may still turn off. Applies only when some computer or phone is always allowed, or there is a fixed password."],
+  ["לבקש מהנתב פתח זמני לכל חיבור מרחוק", "Ask the router for a temporary opening for each remote connection"],
+  ["עוזר להתחבר מרשת סלולרית. הפתח הוא רק לחיבור הזה, ונסגר כשהוא נגמר.", "Helps when connecting from a mobile network. The opening is only for that connection, and closes when it ends."],
+  ["עוד ניסיון…", "Trying again…"]
 ];
 const HEB = /[\u0590-\u05ff]/, exact = new Map(), forms = [], quote = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 for (const [h, e] of WORDS) { if (h.includes('{') || h.includes('DeskLink')) forms.push([new RegExp('^' + h.split(/(\{\}|\{L\}|DeskLink)/).map(p => p === '{}' ? '([^]+?)' : p === '{L}' || p === 'DeskLink' ? '([^\\n]{1,40}?)' : quote(p)).join('') + '$'), (h.match(/\{\}|\{L\}|DeskLink/g) || []), e, h.replace(/\{L?\}/g, '').length]); if (!h.includes('{')) exact.set(h, e); }
