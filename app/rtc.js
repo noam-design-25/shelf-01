@@ -27,7 +27,7 @@ const CAP = p => ({ MetaLeft: () => p === 'darwin' ? 'Cmd' : 'Win', ControlLeft:
 const lineOf = s => { const t = s.find(x => x.type === 'transport' && x.selectedCandidatePairId); return t && s.find(x => x.id === t.selectedCandidatePairId) || s.find(x => x.type === 'candidate-pair' && x.nominated); };
 /* How much the line can carry. Delay that grows above the best this line has shown means the picture is queuing up somewhere, so we send less, at once. */
 class Line {
-  constructor(top, level = 0) { this.top = top; this.level = Math.min(level, top); this.bad = this.good = 0; this.need = 15; this.best = Infinity; this.n = 0; }
+  constructor(top, level = 0) { this.top = top; this.level = Math.min(level, top); this.bad = this.good = 0; this.need = 7; this.best = Infinity; this.n = 0; }
   // Our own question every second, on the same road as the mouse. The browser's figure stands still exactly when the line chokes; an unanswered question does not.
   ask(send) { const now = performance.now(); this.open ??= new Map(); this.k = (this.k || 0) + 1; if (this.open.size > 40) this.open.delete(this.open.keys().next().value); this.open.set(this.k, now); send({ t: 'ping', n: this.k }); }
   answer(n) { const at = this.open?.get(n); if (at === undefined) return; for (const k of [...this.open.keys()]) if (k <= n) this.open.delete(k); this.took = performance.now() - at; }
@@ -35,7 +35,7 @@ class Line {
   feed(rtt, lost, fps, busy) { // once a second; returns true when the level changed
     this.n++; this.best = Math.min(this.best * 1.004 + .05, rtt); const lag = rtt - this.best, bad = lost > .04 || lag > 110 || busy && fps < 12 && this.level < 2 || rtt > 1200, good = lost < .01 && lag < 45; this.lag = lag;
     this.bad = bad ? this.bad + 1 + (lag > 350) : Math.max(0, this.bad - 1); this.good = good ? this.good + 1 : 0;
-    if (this.bad >= 3 && this.level < this.top) { if (this.rose && Date.now() - this.rose < 25000) this.need = Math.min(240, this.need * 2); this.level = Math.min(this.top, this.level + (lag > 600 ? 2 : 1)); this.bad = this.good = 0; this.rose = 0; return true; } // it had just climbed: wait longer next time
+    if (this.bad >= 3 && this.level < this.top) { if (this.rose && Date.now() - this.rose < 25000) this.need = Math.min(60, this.need * 2); this.level = Math.min(this.top, this.level + (lag > 600 ? 2 : 1)); this.bad = this.good = 0; this.rose = 0; return true; } // it had just climbed: wait longer next time
     if (this.good >= (rtt < 8 && this.level < 3 ? 3 : this.need) && this.level > 0) { this.level--; this.good = 0; this.rose = Date.now(); return true; } return false;
   }
 }

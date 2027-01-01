@@ -1,1 +1,1 @@
-{"name":"DeskLink","short_name":"DeskLink","start_url":"./","scope":"./","display":"standalone","background_color":"#07090c","theme_color":"#07090c","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png"}]}
+{"name":"DeskLink","short_name":"DeskLink","start_url":"./","scope":"./","display":"standalone","background_color":"#07090c","theme_color":"#07090c","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png"},{"src":"touch.png","sizes":"180x180","type":"image/png","purpose":"maskable"}]}
