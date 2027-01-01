@@ -1031,7 +1031,24 @@ const WORDS = [
   ["החזרת הכיוונים למצב הרגיל", "Back to normal"],
   ["את הצבע והבהירות המצלמה הזאת מכוונת לבד.", "This camera sets its own colour and brightness."],
   ["החלפת מצלמה", "Switch camera"],
-  ["מיקרופון", "Microphone"]
+  ["מיקרופון", "Microphone"],
+  ["הקובץ {} השתנה או הוזז, אז הוא לא ימשיך", "The file {} was changed or moved, so it will not continue"],
+  ["{} קבצים השתנו או הוזזו, אז הם לא ימשיכו", "{} files were changed or moved, so they will not continue"],
+  ["הקשר נקטע, והקובץ מחכה", "The connection dropped, and the file is waiting"],
+  ["אין מספיק מקום בדיסק", "Not enough disk space"],
+  ["ימשיך לבד מאותה נקודה כשהקשר יחזור", "Continues by itself from the same place when the connection is back"],
+  ["בודק מה כבר הגיע, וממשיך משם", "Checking what has already arrived, and continuing from there"],
+  ["ממשיך מאותה נקודה, {} כבר היו שם", "Continuing from the same place, {} were already there"],
+  ["{} יישלחו אל {} כשיתחבר", "{} will be sent to {} when it is back"],
+  ["ממשיך לשלוח אל {}", "Continuing to send to {}"],
+  ["עם מספר וסיסמה, או עם הזמנה שקיבלתי", "With a number and a password, or an invitation you got"],
+  ["שולחים לו קישור, והוא רק לוחץ", "Send a link, and they only press it"],
+  ["לשלוט מהפלאפון", "Control from a phone"],
+  ["סורקים קוד, בלי להתקין כלום", "Scan a code, with nothing to install"],
+  ["להעביר קובץ גדול", "Move a large file"],
+  ["ישר למחשב השני, וממשיך לבד אם הקו נופל", "Straight to the other computer, and it goes on by itself if the line drops"],
+  ["הקשר נקטע. השליחה תמשיך מאותה נקודה", "The connection dropped. Sending will continue from the same place"],
+  ["אין מספיק מקום במחשב", "Not enough space on the computer"]
 ];
 const HEB = /[\u0590-\u05ff]/, exact = new Map(), forms = [], quote = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 for (const [h, e] of WORDS) { if (h.includes('{') || h.includes('DeskLink')) forms.push([new RegExp('^' + h.split(/(\{\}|\{L\}|DeskLink)/).map(p => p === '{}' ? '([^]+?)' : p === '{L}' || p === 'DeskLink' ? '([^\\n]{1,40}?)' : quote(p)).join('') + '$'), (h.match(/\{\}|\{L\}|DeskLink/g) || []), e, h.replace(/\{L?\}/g, '').length]); if (!h.includes('{')) exact.set(h, e); }
