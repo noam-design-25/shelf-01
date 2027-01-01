@@ -18,7 +18,7 @@ function serverUrl(s) {
   return s;
 }
 // What to say when the other screen is locked and cannot be shown
-const DARK = { install: 'המחשב נעול, ו־Windows לא נותן לצלם מסך נעול. כדי להיכנס מרחוק מתקינים בו פעם אחת את DeskLink Access. התמונה תחזור לבד כשיפתחו אותו שם', guest: 'במחשב פתוח מסך מוגן של Windows. רואים אותו רק מחשבים וטלפונים שאושרו שם עם "לאפשר תמיד"', mac: 'ה־Mac נעול, ולכן אין תמונה. היא תחזור לבד כשיפתחו אותו שם', plain: 'המחשב נעול, ולכן אין תמונה. היא תחזור לבד כשיפתחו אותו שם' };
+const DARK = { only: 'במחשב השני נבחר להציג רק מסך אחד, והוא לא מחובר כרגע', install: 'המחשב נעול, ו־Windows לא נותן לצלם מסך נעול. כדי להיכנס מרחוק מתקינים בו פעם אחת את DeskLink Access. התמונה תחזור לבד כשיפתחו אותו שם', guest: 'במחשב פתוח מסך מוגן של Windows. רואים אותו רק מחשבים וטלפונים שאושרו שם עם "לאפשר תמיד"', mac: 'ה־Mac נעול, ולכן אין תמונה. היא תחזור לבד כשיפתחו אותו שם', plain: 'המחשב נעול, ולכן אין תמונה. היא תחזור לבד כשיפתחו אותו שם' };
 const darkSay = m => DARK[m.why] || (m.os === 'win32' ? 'המחשב לא מצליח לצלם את המסך. אם הוא נעול או שהמסך שלו כבוי, צריך לפתוח אותו שם' : 'המחשב לא מצליח לצלם את המסך. ב־Mac צריך לאשר שם "הקלטת מסך" בהגדרות המערכת');
 // Shortcuts by the kind of computer on the other side
 const COMBOS = { darwin: [['מסך מלא', 'ControlLeft', 'MetaLeft', 'KeyF'], ['מזעור החלון', 'MetaLeft', 'KeyM'], ['סגירת החלון', 'MetaLeft', 'KeyW'], ['מעבר בין תוכנות', 'MetaLeft', 'Tab'], ['חיפוש Spotlight', 'MetaLeft', 'Space'], ['כל החלונות', 'ControlLeft', 'ArrowUp'], ['סגירת תוכנה תקועה', 'MetaLeft', 'AltLeft', 'Escape'], ['צילום מסך', 'MetaLeft', 'ShiftLeft', 'Digit5'], ['החלפת שפה', 'ControlLeft', 'Space'], ['נעילת המחשב', 'ControlLeft', 'MetaLeft', 'KeyQ']], win32: [['הגדלת החלון', 'MetaLeft', 'ArrowUp'], ['הקטנת החלון', 'MetaLeft', 'ArrowDown'], ['סגירת החלון', 'AltLeft', 'F4'], ['חלון לחצי שמאל', 'MetaLeft', 'ArrowLeft'], ['חלון לחצי ימין', 'MetaLeft', 'ArrowRight'], ['מעבר בין תוכנות', 'AltLeft', 'Tab'], ['תפריט התחל', 'MetaLeft'], ['כל החלונות', 'MetaLeft', 'Tab'], ['שולחן העבודה', 'MetaLeft', 'KeyD'], ['מנהל המשימות', 'ControlLeft', 'ShiftLeft', 'Escape'], ['צילום מסך', 'MetaLeft', 'ShiftLeft', 'KeyS'], ['החלפת שפה', 'AltLeft', 'ShiftLeft'], ['סייר הקבצים', 'MetaLeft', 'KeyE']] };
@@ -180,7 +180,7 @@ Object.assign(Files.prototype, {
 const LINES = new Map(); window.karov?.on?.('pipe', m => LINES.get(m.id)?.event(m));
 Object.assign(Files.prototype, {
   reach() { if (!this.piping || this.line || this.reaching || this.tries > 2 || !window.karov?.give) return; this.reaching = true; this.tries = (this.tries || 0) + 1; setTimeout(() => { this.reaching = false; }, 8000); if (!this.caller) return this.json({ t: 'pipe', ask: 1 }); karov.call('pipe-offer').then(o => { if (!o) return; this.own(o.id); this.json({ t: 'pipe', o }); }).catch(() => {}); },
-  own(id) { if (this.gone) return karov.call('pipe-close', id).catch(() => {}); this.hang(true); this.line = { id, up: false }; LINES.set(id, this); },
+  own(id) { if (this.gone) return karov.call('pipe-close', id).catch(() => {}); this.hang(true); this.line = { id, up: false, at: performance.now() }; LINES.set(id, this); },
   hang(stay) { if (!stay) this.gone = true; const l = this.line; if (!l) return; this.line = null; LINES.delete(l.id); karov.call('pipe-close', l.id).catch(() => {}); },
   steady(lag, rate) { const l = this.line; if (!l?.up) return; const was = l.rate || 0; l.rate = lag > 170 ? Math.max(4e6, Math.min(was || Infinity, rate || 20e6) * .7) : was && was * 1.3 < 6e8 ? was * 1.3 : 0; if (l.rate !== was) karov.call('pipe-rate', l.id, l.rate).catch(() => {}); },
   straight(o) { const l = this.line, raw = o.f instanceof File ? o.f : o.f.raw; if (!l?.up || !raw || o.stay || o.size - o.at < 1 << 20) return false; this.todo.shift(); this.flying -= o.at - (o.acked || 0); o.line = { from: o.at, raw, id: l.id }; o.block = o.ahead = null; this.json({ t: 'pfile', n: o.n, from: o.at }); return true; },
@@ -195,8 +195,8 @@ Object.assign(Files.prototype, {
   async back(i) { const l = i.line; i.line = null; const have = await karov.call('pipe-leave', i.id).catch(() => null); if (i.dead) return; if (have === null) return this.close(i, true); i.have += have - l.have; this.json({ t: 'pback', n: i.n, have }); if (i.have >= i.size) this.keep(i); this.count(i); },
   direct(m) {
     if (m.t === 'pipe') {
-      if (!this.piping) return true; if (m.ask && this.caller) { if (!this.line?.up) { this.hang(true); this.reaching = false; } this.reach(); }
-      else if (m.o && !this.caller) karov.call('pipe-join', m.o).then(b => { if (!b) return; this.own(b.id); this.json({ t: 'pipe', b }); }).catch(() => {});
+      if (!this.piping) return true; if (m.ask && this.caller) { if (this.line && !this.line.up && performance.now() - this.line.at < 3000) return true; this.hang(true); this.reaching = false; this.reach(); } // asked while it is on its way: one is enough
+      else if (m.o && !this.caller) { const id = this.newest = m.o.id; karov.call('pipe-join', m.o).then(b => { if (!b) return; if (this.newest !== id) return karov.call('pipe-close', b.id); this.own(b.id); this.json({ t: 'pipe', b }); }).catch(() => {}); }
       else if (m.b && this.caller && m.b.id === this.line?.id) karov.call('pipe-back', m.b).catch(() => {}); return true;
     }
     const i = this.ins?.get(m.n), o = this.outs?.get(m.n);
